@@ -45,6 +45,45 @@ static constexpr auto szEventNamesPattern = "8B 14 BD ? ? ? ? 52 68 ? ? ? ? E8 ?
 // G_Spawn's load of level.gentities.
 static constexpr auto szEntitiesPattern = "8B 0D ? ? ? ? 8B F0 69 F6 FC 01 00 00 03 F1";
 
+// UI_Refresh after Menu_PaintAll: the display in the push, the menu type in the load, then the cursor draw.
+static constexpr auto szUiRefreshPattern = "68 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 83 C4 04 83 F8 0D 74 43";
+static constexpr ptrdiff_t nUiDisplayOperand = 1;
+static constexpr ptrdiff_t nMenuTypeOperand = 11;
+static constexpr ptrdiff_t nCursorDraw = 0x17;
+static constexpr ptrdiff_t nCursorDrawEnd = 0x5A;
+
+// UI_MouseEvent, dx in EAX and dy in EDX; it reruns the hover under the cursor.
+static constexpr auto szUiMouseEventPattern = "8B 0D ? ? ? ? 03 C8 89 0D ? ? ? ? 79 04 33 C9 EB 0D";
+
+// Menu_HandleMouseMove. The arrows call it after moving focus, and it drops any focus the cursor is not over.
+static constexpr auto szMenuMouseMovePattern = "55 8B EC 83 E4 F8 83 EC 14 53 56 33 C0 57 8B 7D 0C 3B F8";
+
+// Item_RunScript(display, item, script).
+static constexpr auto szItemRunScriptPattern =
+    "81 EC 08 08 00 00 53 55 56 57 33 C0 B9 00 01 00 00 8D BC 24 18 04 00 00 F3 AB 8B 84 24 20 08 00 00";
+
+// UI display: the stack of open menus.
+static constexpr ptrdiff_t nDisplayMenus = 0x130;
+static constexpr ptrdiff_t nDisplayMenuCount = 0x170;
+
+// Menus and items share the window flags.
+static constexpr ptrdiff_t nWindowFlags = 0xE8;
+static constexpr uint32_t nWindowMouseOver = 1;
+static constexpr uint32_t nWindowFocus = 2;
+static constexpr uint32_t nWindowVisible = 4;
+
+// menuDef_t
+static constexpr ptrdiff_t nMenuItemCount = 0x218;
+static constexpr ptrdiff_t nMenuCursorItem = 0x220;
+static constexpr ptrdiff_t nMenuItems = 0x27C;
+
+// itemDef_t
+static constexpr ptrdiff_t nItemMouseEnter = 0x2A8;
+static constexpr ptrdiff_t nItemMouseExit = 0x2AC;
+
+// UI_SetActiveMenu's pregame, the Click to Start screen. CL_KeyEvent lets only a left click through to it.
+static constexpr int32_t nMenuPregame = 6;
+
 // usercmd_t forwardmove and rightmove, signed bytes.
 static constexpr ptrdiff_t nCmdForward = 0x18;
 static constexpr ptrdiff_t nCmdRight = 0x19;
@@ -69,6 +108,7 @@ static constexpr int32_t nKeyUpArrow = 154;
 static constexpr int32_t nKeyDownArrow = 155;
 static constexpr int32_t nKeyLeftArrow = 156;
 static constexpr int32_t nKeyRightArrow = 157;
+static constexpr int32_t nKeyMouse1 = 200;
 
 // gpad_stick_deadzone_min, gpad_button_deadzone, gpad_stick_pressed and gpad_menu_scroll_delay as the xex
 // registers them (0x822CC1B0).
@@ -76,6 +116,9 @@ static constexpr float fStickDeadzone = 0.25f;
 static constexpr float fTriggerDeadzone = 0.13f;
 static constexpr float fStickPressed = 0.4f;
 static constexpr uint64_t nMenuRepeatMilliseconds = 210;
+
+// g_useholdtime as the xex registers it: a tap of X reloads, a hold picks up. The PC registers 0.
+static constexpr int32_t nUseHoldMilliseconds = 250;
 
 static constexpr float fVibrationScale = 1.5f;
 static constexpr float fAdsLookScale = 0.6f;
@@ -161,6 +204,10 @@ struct EngineState
     float* pViewAngles;
     uint8_t** ppEntities;
     void* pQueEvent;
+    uint8_t* pUiDisplay;
+    int32_t* pMenuType;
+    void* pUiMouseEvent;
+    void(__cdecl* ItemRunScript)(uint8_t* pDisplay, uint8_t* pItem, const char* szScript);
 };
 
 static EngineState game{};
@@ -442,6 +489,9 @@ export std::optional<int32_t> PadButtonFor(std::string_view command)
 }
 
 static uint16_t nHeldGameButtons = 0;
+
+// Held out of a menu, ignored until let go, so the Start that closes the pause menu does not reopen it.
+static uint16_t nStaleButtons = 0;
 static uint16_t nHeldMenuButtons = 0;
 static uint64_t aMenuRepeatAt[BTN_COUNT]{};
 
@@ -483,7 +533,8 @@ static Sticks SplitSticks(const PadState& state)
 
 static void TickGame(const PadState& state)
 {
-    const auto nButtons = state.nButtons;
+    nStaleButtons &= state.nButtons;
+    const auto nButtons = static_cast<uint16_t>(state.nButtons & ~nStaleButtons);
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldGameButtons);
     const auto nReleased = static_cast<uint16_t>(nHeldGameButtons & ~nButtons);
 
@@ -535,17 +586,159 @@ static void UpdateNav(uint16_t nButtons, int32_t nButton, int32_t nKey, uint64_t
     Tap(nKey);
 }
 
+static uint32_t& WindowFlags(uint8_t* pWindow)
+{
+    return *reinterpret_cast<uint32_t*>(pWindow + nWindowFlags);
+}
+
+static bool IsFocused(uint8_t* pWindow)
+{
+    constexpr auto nWanted = nWindowFocus | nWindowVisible;
+    return (WindowFlags(pWindow) & nWanted) == nWanted;
+}
+
+// Menu_GetFocused: the topmost open menu holding focus.
+static uint8_t* FocusedMenu()
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(game.pUiDisplay + nDisplayMenuCount);
+    auto** ppMenus = reinterpret_cast<uint8_t**>(game.pUiDisplay + nDisplayMenus);
+
+    for (auto i = nCount - 1; i >= 0; i--)
+    {
+        if (IsFocused(ppMenus[i]))
+            return ppMenus[i];
+    }
+
+    return nullptr;
+}
+
+static uint8_t* FocusedItem(uint8_t* pMenu)
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(pMenu + nMenuItemCount);
+    auto** ppItems = *reinterpret_cast<uint8_t***>(pMenu + nMenuItems);
+
+    for (int32_t i = 0; i < nCount; i++)
+    {
+        if (IsFocused(ppItems[i]))
+            return ppItems[i];
+    }
+
+    return nullptr;
+}
+
+static void RunItemScript(uint8_t* pItem, ptrdiff_t nScript)
+{
+    game.ItemRunScript(game.pUiDisplay, pItem, *reinterpret_cast<const char**>(pItem + nScript));
+}
+
+static uint8_t* pHoverMenu = nullptr;
+static uint8_t* pHoverItem = nullptr;
+
+// Pad focus runs the mouse hover scripts, so the hover sound and colour come with it.
+static void UpdatePadHover(uint8_t* pMenu)
+{
+    auto* pItem = FocusedItem(pMenu);
+    if (pItem == pHoverItem)
+        return;
+
+    if (pHoverItem && pHoverMenu == pMenu && (WindowFlags(pHoverItem) & nWindowMouseOver))
+    {
+        RunItemScript(pHoverItem, nItemMouseExit);
+        WindowFlags(pHoverItem) &= ~nWindowMouseOver;
+    }
+
+    pHoverMenu = pMenu;
+    pHoverItem = pItem;
+    if (pItem && !(WindowFlags(pItem) & nWindowMouseOver))
+    {
+        RunItemScript(pItem, nItemMouseEnter);
+        WindowFlags(pItem) |= nWindowMouseOver;
+    }
+}
+
+static uint8_t* pSeenMenu = nullptr;
+
+// A menu starts highlighted once the pad is in use. The menu's own arrows pick the first item, or step
+// off the last one used and back. True when it acted, so the press that woke it does nothing else.
+static bool UpdateMenuFocus()
+{
+    if (!bPadActive)
+    {
+        pSeenMenu = nullptr;
+        pHoverItem = nullptr;
+        return false;
+    }
+
+    auto* pMenu = FocusedMenu();
+    if (pMenu)
+        UpdatePadHover(pMenu);
+
+    if (pMenu == pSeenMenu)
+        return false;
+
+    pSeenMenu = pMenu;
+    if (!pMenu || FocusedItem(pMenu))
+        return false;
+
+    Tap(nKeyDownArrow);
+    if (*reinterpret_cast<int32_t*>(pMenu + nMenuCursorItem) >= 0)
+        Tap(nKeyUpArrow);
+    return true;
+}
+
+static bool bPadHover = false;
+
+// The pregame takes a click only: the hover is rerun under the hidden cursor, which its button covers.
+static void ClickPregame()
+{
+    auto* pFunction = game.pUiMouseEvent;
+    bPadHover = true;
+    __asm
+    {
+        xor eax, eax
+        xor edx, edx
+        call pFunction
+    }
+    bPadHover = false;
+    Tap(nKeyMouse1);
+}
+
+static bool TickPregame(uint16_t nPressed)
+{
+    if (*game.pMenuType != nMenuPregame)
+        return false;
+
+    if (nPressed & ((1 << BTN_A) | (1 << BTN_START)))
+        ClickPregame();
+    return true;
+}
+
 // The menus take the keyboard's own keys, so nothing in them has to change.
 static void TickMenu(const PadState& state, uint64_t nNow)
 {
     const auto nButtons = AddStickNav(SplitSticks(state), state.nButtons);
+    const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldMenuButtons);
+
+    if (game.pUiDisplay)
+    {
+        if (TickPregame(nPressed))
+        {
+            nHeldMenuButtons = nButtons;
+            return;
+        }
+
+        if (UpdateMenuFocus())
+        {
+            nHeldMenuButtons = nButtons;
+            return;
+        }
+    }
 
     UpdateNav(nButtons, BTN_UP, nKeyUpArrow, nNow);
     UpdateNav(nButtons, BTN_DOWN, nKeyDownArrow, nNow);
     UpdateNav(nButtons, BTN_LEFT, nKeyLeftArrow, nNow);
     UpdateNav(nButtons, BTN_RIGHT, nKeyRightArrow, nNow);
 
-    const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldMenuButtons);
     if (nPressed & (1 << BTN_A))
         Tap(nKeyEnter);
     if (nPressed & ((1 << BTN_B) | (1 << BTN_START)))
@@ -557,7 +750,7 @@ static void TickMenu(const PadState& state, uint64_t nNow)
 // CL_KeyEvent turns any key below 0x80 into the skip during a video or a load prompt.
 static void TickSkip(const PadState& state)
 {
-    constexpr uint16_t nSkipButtons = (1 << BTN_A) | (1 << BTN_RT) | (1 << BTN_START);
+    constexpr uint16_t nSkipButtons = (1 << BTN_A) | (1 << BTN_START);
     const auto nPressed = static_cast<uint16_t>(state.nButtons & ~nHeldMenuButtons);
 
     if (nPressed & nSkipButtons)
@@ -581,6 +774,12 @@ static void UpdateDamageRumble()
     nLastHealth = nHealth;
 }
 
+static void UpdateUseHold()
+{
+    if (auto* pUseHold = FindDvar("g_useholdtime"))
+        pUseHold->nValue = bPadActive ? nUseHoldMilliseconds : 0;
+}
+
 static SafetyHookInline InFrameHook{};
 
 static void __cdecl InFrame_Hook()
@@ -594,6 +793,7 @@ static void __cdecl InFrame_Hook()
     }
 
     bPadInGame = false;
+    UpdateUseHold();
 
     const auto bBlocked = GameInputBlocked().load();
     if (bBlocked || !state.bConnected)
@@ -602,6 +802,7 @@ static void __cdecl InFrame_Hook()
             ReleaseGameButtons();
 
         nHeldMenuButtons = state.nButtons;
+        nStaleButtons = state.nButtons;
         return;
     }
 
@@ -610,10 +811,18 @@ static void __cdecl InFrame_Hook()
     const auto nState = *game.pClientState;
     const auto bMenu = (*game.pKeyCatchers & (nCatcherConsole | nCatcherUi)) != 0;
 
+    if (!bMenu)
+    {
+        pSeenMenu = nullptr;
+        pHoverItem = nullptr;
+    }
+
     if (bMenu || nState != nStateActive)
     {
         if (nHeldGameButtons)
             ReleaseGameButtons();
+
+        nStaleButtons = state.nButtons;
 
         if (bMenu)
             TickMenu(state, GetTickCount64());
@@ -817,6 +1026,46 @@ static void HookRumbleEvents()
     EntityEventHook = safetyhook::create_mid(entityEvent.get_first(), EntityEvent_Hook);
 }
 
+static SafetyHookMid CursorDrawHook{};
+static uintptr_t nCursorDrawEndAddress = 0;
+
+// The cursor hides while the pad is the last device used, and shows again when the mouse moves.
+static void CursorDraw_Hook(SafetyHookContext& ctx)
+{
+    if (bPadActive)
+        ctx.eip = nCursorDrawEndAddress;
+}
+
+static SafetyHookInline MenuMouseMoveHook{};
+
+// The hidden cursor has no say while the pad is in use, so focus from the arrows stays put.
+static int32_t __cdecl MenuMouseMove_Hook(void* pDisplay, uint8_t* pMenu, float fX, float fY)
+{
+    if (bPadActive && !bPadHover)
+        return 0;
+
+    return MenuMouseMoveHook.ccall<int32_t>(pDisplay, pMenu, fX, fY);
+}
+
+static void HookMenus()
+{
+    auto uiRefresh = hook::pattern(szUiRefreshPattern);
+    auto uiMouseEvent = hook::pattern(szUiMouseEventPattern);
+    auto menuMouseMove = hook::pattern(szMenuMouseMovePattern);
+    auto itemRunScript = hook::pattern(szItemRunScriptPattern);
+    if (uiRefresh.empty() || uiMouseEvent.empty() || menuMouseMove.empty() || itemRunScript.empty())
+        return LogWarn("Controller: UI_Refresh not found, menus keep the cursor and start unhighlighted");
+
+    game.pUiDisplay = *uiRefresh.get_first<uint8_t*>(nUiDisplayOperand);
+    game.pMenuType = *uiRefresh.get_first<int32_t*>(nMenuTypeOperand);
+    game.pUiMouseEvent = uiMouseEvent.get_first();
+    game.ItemRunScript = reinterpret_cast<decltype(game.ItemRunScript)>(itemRunScript.get_first());
+
+    nCursorDrawEndAddress = reinterpret_cast<uintptr_t>(uiRefresh.get_first(nCursorDrawEnd));
+    CursorDrawHook = safetyhook::create_mid(uiRefresh.get_first(nCursorDraw), CursorDraw_Hook);
+    MenuMouseMoveHook = safetyhook::create_inline(menuMouseMove.get_first(), MenuMouseMove_Hook);
+}
+
 static void InstallHooks()
 {
     auto inFrame = hook::pattern(szInFramePattern);
@@ -831,6 +1080,7 @@ static void InstallHooks()
     CreateCmdHook = safetyhook::create_mid(createCmd.get_first(nCreateCmdHook), CreateCmd_Hook);
     HookKeyboardAndMouse();
     HookRumbleEvents();
+    HookMenus();
 }
 
 class Controller

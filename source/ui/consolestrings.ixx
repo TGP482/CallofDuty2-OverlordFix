@@ -11,7 +11,8 @@ import settings;
 
 // Lines the Xbox 360 version words differently, as its own localized strings have them. Checkpoint Reached
 // goes with the Console HUD. The pickups say Hold while the pad is in use, as the pad's use is a held reload.
-// English only, the one language these are written in.
+// The pickups take &&1, filled with the +activate key, as the PC's own lines do. The pregame's click
+// prompts become Press START, which clicks it. English only.
 
 // SEH_StringEd_GetString: the reference in EAX, the text back in EAX. Nothing is pushed yet at its start.
 static constexpr auto szGetStringPattern = "83 EC 20 53 56 33 DB 8B C8 57 C7 44 24 28 0F 00 00 00";
@@ -33,8 +34,10 @@ static bool IsConsoleHud()
 static const ConsoleString aStrings[] =
 {
     { "EXE_GAMESAVED", "Checkpoint Reached", IsConsoleHud },
-    { "PLATFORM_PICKUPNEWWEAPON", "Hold [{+usereload}] to pick up", IsPadActive },
-    { "PLATFORM_SWAPWEAPONS", "Hold [{+usereload}] to swap for", IsPadActive },
+    { "PLATFORM_PICKUPNEWWEAPON", "Hold &&1 to pick up", IsPadActive },
+    { "PLATFORM_SWAPWEAPONS", "Hold &&1 to swap for", IsPadActive },
+    { "MENU_CLICK_TO_START_THE_MISSION", "Press START", IsPadActive },
+    { "MENU_CLICK_TO_CONTINUE", "Press START", IsPadActive },
 };
 
 static const Dvar* pLanguage = nullptr;
