@@ -10,6 +10,7 @@ module;
 
 export module controller;
 
+import aimassist;
 import common;
 import engine;
 import logging;
@@ -187,6 +188,7 @@ static float fMoveRight = 0.0f;
 static float fLookX = 0.0f;
 static float fLookY = 0.0f;
 static bool bAdsHeld = false;
+static bool bPadInGame = false;
 
 static std::atomic<uint64_t> nRumbleUntil = 0;
 
@@ -591,6 +593,8 @@ static void __cdecl InFrame_Hook()
         state = padShared;
     }
 
+    bPadInGame = false;
+
     const auto bBlocked = GameInputBlocked().load();
     if (bBlocked || !state.bConnected)
     {
@@ -620,6 +624,7 @@ static void __cdecl InFrame_Hook()
 
     TickGame(state);
     nHeldMenuButtons = state.nButtons;
+    bPadInGame = true;
 }
 
 // The stick adds to the keyboard's move, clamped to a signed byte like the engine's own.
@@ -662,18 +667,20 @@ static void ApplyStickLook(float fDelta)
     const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
     const auto fCurve = fLook * fLook * fScale * fAdsScale;
 
-    const auto fYaw = fLookX * fCurve * (bInvertX ? -1.0f : 1.0f);
-    const auto fPitch = fLookY * fCurve * fPitchLookScale * (bInvertY ? -1.0f : 1.0f);
+    const auto assist = AimAssistFrame({ fDelta, fLookX, bAdsHeld });
+    const auto fYaw = fLookX * fCurve * assist.fYawScale * (bInvertX ? -1.0f : 1.0f);
+    const auto fPitch = fLookY * fCurve * fPitchLookScale * assist.fPitchScale * (bInvertY ? -1.0f : 1.0f);
 
-    game.pViewAngles[1] -= TurnRate("cl_yawspeed") * fDelta * fYaw;
-    game.pViewAngles[0] -= TurnRate("cl_pitchspeed") * fDelta * fPitch;
+    game.pViewAngles[1] += assist.fYawAdd - TurnRate("cl_yawspeed") * fDelta * fYaw;
+    game.pViewAngles[0] += assist.fPitchAdd - TurnRate("cl_pitchspeed") * fDelta * fPitch;
 }
 
 // Runs after the keyboard and mouse moves are in, ahead of the pitch clamp and CL_FinishMove.
+// Aim assist turns the view with the sticks at rest too, so it runs while the pad is the last device used.
 static void CreateCmd_Hook(SafetyHookContext& ctx)
 {
     const auto fDelta = FrameSeconds();
-    if (fMoveForward == 0.0f && fMoveRight == 0.0f && fLookX == 0.0f && fLookY == 0.0f)
+    if (!bPadInGame || !bPadActive)
         return;
 
     auto* pCmd = reinterpret_cast<uint8_t*>(ctx.edi);

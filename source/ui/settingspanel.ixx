@@ -88,6 +88,7 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "INVERT X AXIS", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
         { nullptr, "INVERT Y AXIS", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
         { nullptr, "VIBRATION STRENGTH", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
+        { nullptr, "AIM ASSIST", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
         { "GENERAL" },
         { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
     };

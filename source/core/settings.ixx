@@ -26,6 +26,7 @@ export enum Pref
     PREF_INVERTXAXIS,
     PREF_INVERTYAXIS,
     PREF_VIBRATION,
+    PREF_AIMASSIST,
 
     COUNT,
 };
@@ -64,6 +65,7 @@ public:
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
         mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
         mPrefs[PREF_VIBRATION] = std::clamp(ini.ReadInteger("Controller", "Vibration", 100), 0, 200);
+        mPrefs[PREF_AIMASSIST] = std::clamp(ini.ReadInteger("Controller", "AimAssist", 1), 0, 1);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

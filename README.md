@@ -39,6 +39,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
 - **Invert Axis** - Inverts gamepad look on either axis independently.
 - **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
+- **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights.
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
