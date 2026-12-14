@@ -122,10 +122,14 @@ static Dvar* __cdecl RegisterEnum_Hook(const char* szName, const char** ppNames,
     return pDvar;
 }
 
-// Null before the renderer has loaded, or for a name the engine does not know.
+// config.cfg creates dvars as strings until the engine registers them with their real type.
+static constexpr uint8_t nStringType = 7;
+
+// Null before the renderer has loaded, or for a name not registered yet.
 export Dvar* FindDvar(const char* szName)
 {
-    return FindVar ? FindVar(szName) : nullptr;
+    auto* pDvar = FindVar ? FindVar(szName) : nullptr;
+    return pDvar && pDvar->nType != nStringType ? pDvar : nullptr;
 }
 
 // Runs fn now if the dvar exists, and again whenever the engine registers it.
