@@ -240,24 +240,6 @@ static void EnsureSubclassed()
     GameWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrA(hWnd, GWLP_WNDPROC, nNewProc));
 }
 
-// IN_MouseMove turns the cursor's offset from the window centre into look and puts it back, so it is
-// skipped while the panel is up; the pointer is then free to move over it.
-static constexpr auto szMouseMovePattern = "83 EC 08 FF 15 ? ? ? ? 3B 05 ? ? ? ? 75 ? 8D 04 24 50 FF 15";
-static SafetyHookInline MouseMoveHook{};
-
-static void __cdecl MouseMove_Hook()
-{
-    if (!GameInputBlocked())
-        MouseMoveHook.ccall();
-}
-
-static void HookGameCode()
-{
-    auto pattern = hook::pattern(szMouseMovePattern);
-    if (!pattern.empty())
-        MouseMoveHook = safetyhook::create_inline(pattern.get_first(), MouseMove_Hook);
-}
-
 static void EnsureContext()
 {
     if (ImGui::GetCurrentContext() != nullptr)
@@ -597,11 +579,6 @@ class SettingsPanel
 public:
     SettingsPanel()
     {
-        OverlordFix::onInitEvent() += []()
-        {
-            HookGameCode();
-        };
-
         OverlordFix::onPresentEvent() += []()
         {
             Render();

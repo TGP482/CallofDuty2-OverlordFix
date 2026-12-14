@@ -30,6 +30,9 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view, which the game otherwise locks at 80, range: 1 - 160.
 
+### Input
+- **Raw Mouse Input** - Aiming reads the mouse directly.
+
 ### Controller
 - **Controller Support** - Added full SDL3 controller support with the Xbox 360 button layout, analog movement, menu navigation and button prompts in hints when a controller is in use.
 - **Stick Layout** - Default or southpaw.
