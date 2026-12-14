@@ -40,6 +40,8 @@ public:
     static Event& onPresentEvent() { static Event e; return e; }
     // Ahead of IDirect3DDevice9::Reset, when default pool resources have to go.
     static Event& onDeviceResetEvent() { static Event e; return e; }
+    // The renderer has filled vidConfig and not yet handed it to the exe; RendererVidConfig() may be changed.
+    static Event& onVidConfigEvent() { static Event e; return e; }
 };
 
 // Set while the F10 panel holds the keyboard, mouse and pad.

@@ -32,6 +32,8 @@ struct PanelRow
     float fDefault;
     std::vector<Option> options;
     bool bRestart = false;
+    // A percentage of the back buffer, saved as the InternalResolutionX and Y pair.
+    bool bRenderScale = false;
 };
 
 static std::vector<Option> Numbers(std::initializer_list<float> values)
@@ -68,6 +70,10 @@ static std::vector<Option> Fovs()
 
 static const std::vector<Option> OffOn{ { 0, "OFF" }, { 1, "ON" } };
 
+// The back buffer, which the render resolution is a percentage of.
+static UINT nOutputW = 0;
+static UINT nOutputH = 0;
+
 // Same names, ranges and defaults as the ini.
 static const std::vector<PanelRow>& Rows()
 {
@@ -76,6 +82,10 @@ static const std::vector<PanelRow>& Rows()
         { "DISPLAY" },
         { nullptr, "DISPLAY MODE", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
             { { 1, "FULLSCREEN" }, { 2, "BORDERLESS" }, { 3, "WINDOWED" } }, true },
+        { nullptr, "RENDER RESOLUTION", "Display/InternalResolutionX", PREF_INTERNALRESOLUTIONX, 100,
+            Range(20, 200, 5), true, true },
+        { nullptr, "SCALING FILTER", "Display/ScalingFilter", PREF_SCALINGFILTER, 1,
+            { { 0, "POINT" }, { 1, "BILINEAR" } } },
         { nullptr, "MAX FRAME RATE", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
         { nullptr, "CONSOLE HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
         { "GRAPHICS" },
@@ -103,10 +113,38 @@ static const std::vector<PanelRow>& Rows()
     return rows;
 }
 
+static int32_t ScalePixels(UINT nSize, int32_t nPercent)
+{
+    return (std::max)(1, static_cast<int32_t>(std::lround(nSize * nPercent / 100.0)));
+}
+
+// 0 in the ini is the back buffer itself.
+static float ScalePercent()
+{
+    const auto nX = OverlordFixSettings.GetInt(PREF_INTERNALRESOLUTIONX);
+    if (nX <= 0 || nOutputW == 0)
+        return 100.0f;
+
+    return static_cast<float>(std::lround(nX * 100.0 / nOutputW));
+}
+
+static float RowValue(const PanelRow& row)
+{
+    return row.bRenderScale ? ScalePercent() : OverlordFixSettings.GetNumber(row.pref);
+}
+
+static std::map<std::string, std::string> ScaleValues(int32_t nPercent)
+{
+    const auto bWindow = nPercent == 100 || nOutputW == 0;
+    const auto szX = bWindow ? "0" : std::to_string(ScalePixels(nOutputW, nPercent));
+    const auto szY = bWindow ? "0" : std::to_string(ScalePixels(nOutputH, nPercent));
+    return { { "Display/InternalResolutionX", szX }, { "Display/InternalResolutionY", szY } };
+}
+
 // The option nearest the current value, so a hand edited ini still lands on a step.
 static size_t CurrentIndex(const PanelRow& row)
 {
-    const auto fValue = OverlordFixSettings.GetNumber(row.pref);
+    const auto fValue = RowValue(row);
     size_t nBest = 0;
 
     for (size_t i = 1; i < row.options.size(); i++)
@@ -121,6 +159,12 @@ static size_t CurrentIndex(const PanelRow& row)
 static std::string ValueText(const PanelRow& row)
 {
     const auto& option = row.options[CurrentIndex(row)];
+    if (row.bRenderScale)
+    {
+        const auto nPercent = static_cast<int32_t>(option.fValue);
+        return std::format("{}% ({}X{})", nPercent, ScalePixels(nOutputW, nPercent), ScalePixels(nOutputH, nPercent));
+    }
+
     return option.szLabel ? option.szLabel : std::format("{:g}", option.fValue);
 }
 
@@ -132,7 +176,13 @@ static void StepRow(const PanelRow& row, int nStep)
 {
     const auto nCount = static_cast<int>(row.options.size());
     const auto nIndex = ((static_cast<int>(CurrentIndex(row)) + nStep) % nCount + nCount) % nCount;
-    SaveIniValues({ { row.szKey, std::format("{:g}", row.options[nIndex].fValue) } });
+    const auto fValue = row.options[nIndex].fValue;
+
+    if (row.bRenderScale)
+        SaveIniValues(ScaleValues(static_cast<int32_t>(fValue)));
+    else
+        SaveIniValues({ { row.szKey, std::format("{:g}", fValue) } });
+
     bRestartPending |= row.bRestart;
 }
 
@@ -144,8 +194,12 @@ static void RestoreDefaults()
         if (!row.szKey)
             continue;
 
-        bRestartPending |= row.bRestart && OverlordFixSettings.GetNumber(row.pref) != row.fDefault;
-        changes[row.szKey] = std::format("{:g}", row.fDefault);
+        bRestartPending |= row.bRestart && RowValue(row) != row.fDefault;
+
+        if (row.bRenderScale)
+            changes.merge(ScaleValues(static_cast<int32_t>(row.fDefault)));
+        else
+            changes[row.szKey] = std::format("{:g}", row.fDefault);
     }
 
     SaveIniValues(changes);
@@ -574,6 +628,8 @@ static void Render()
 
     D3DSURFACE_DESC desc{};
     pBackBuffer->GetDesc(&desc);
+    nOutputW = desc.Width;
+    nOutputH = desc.Height;
 
     ImGui_ImplDX9_NewFrame();
     if (BuildFrame(static_cast<float>(desc.Width), static_cast<float>(desc.Height)))

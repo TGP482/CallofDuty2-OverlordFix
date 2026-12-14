@@ -17,6 +17,8 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 
 ### Display
 - **Display Mode** - Allows you to change between Fullscreen, Borderless and Windowed modes.
+- **Internal Resolution** - Added the option to change the internal resolution to a custom value, to allow for supersampling and downscaling.
+- **Scaling Filter** - Sets the internal resolution scaling filter.
 - **Max Frame Rate** - Caps the game's frame rate using the built-in engine limiter, either at your monitor's refresh rate automatically or at a value you pick.
 - **Resolution** - Defaults to your desktop resolution and refresh rate on first launch, instead of 640x480.
 - **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, a bigger compass.

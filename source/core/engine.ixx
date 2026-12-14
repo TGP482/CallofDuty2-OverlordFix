@@ -1,6 +1,7 @@
 module;
 
 #include <common.hxx>
+#include <d3d9.h>
 
 export module engine;
 
@@ -23,6 +24,48 @@ export struct Dvar
 
 static_assert(offsetof(Dvar, bModified) == 0x07);
 static_assert(offsetof(Dvar, nValue) == 0x08);
+
+// vidConfig as R_BeginRegistration copies it out to the exe.
+export struct VidConfig
+{
+    int32_t nWidth;         // 0x00
+    int32_t nHeight;        // 0x04
+    int32_t nRefreshRate;   // 0x08
+    int32_t bFullscreen;    // 0x0C
+    float fAspect;          // 0x10
+    float fPixelAspect;     // 0x14
+};
+
+static_assert(offsetof(VidConfig, fAspect) == 0x10);
+
+// One entry of the renderer's target table; the frame buffer is the first.
+export struct RenderTarget
+{
+    void* pImage;                       // 0x00
+    IDirect3DSurface9* pColor;          // 0x04
+    IDirect3DSurface9* pDepthStencil;   // 0x08
+    int32_t nWidth;                     // 0x0C
+    int32_t nHeight;                    // 0x10
+};
+
+static_assert(offsetof(RenderTarget, nWidth) == 0x0C);
+
+// R_InitRenderTargets from its start: the frame buffer target, its address in EAX, is set up first.
+export constexpr auto szInitRenderTargetsPattern = "83 EC 24 53 55 56 57 B8 ? ? ? ? E8 ? ? ? ? 68 ? ? ? ? 68 ? ? ? ? "
+    "6A 00 FF 15 ? ? ? ? A1";
+export constexpr ptrdiff_t nFrameBufferOperand = 8;
+
+// R_InitGraphicsApi just past R_SetVidConfig, ahead of the copy into the exe's mirror of the size.
+static constexpr auto szVidConfigPattern = "8B C7 E8 ? ? ? ? 8B 15 ? ? ? ? A1 ? ? ? ? 89 15";
+static constexpr ptrdiff_t nVidConfigHook = 7;
+static constexpr ptrdiff_t nVidConfigOperand = 9;
+
+static VidConfig* pVidConfig = nullptr;
+
+export VidConfig* RendererVidConfig()
+{
+    return pVidConfig;
+}
 
 // The renderer's import table, filled by the exe and handed to GetRefAPI; byte offsets of the dvar calls.
 struct RefImport
@@ -211,13 +254,29 @@ static void* __cdecl GetRefAPI_Hook(int32_t nVersion, uint8_t* pImport)
     return pExport;
 }
 
+static void HookVidConfig()
+{
+    auto pattern = hook::module_pattern(hRenderer, szVidConfigPattern);
+    if (pattern.empty())
+        return;
+
+    pVidConfig = *pattern.get_first<VidConfig*>(nVidConfigOperand);
+    new SafetyHookMid(safetyhook::create_mid(pattern.get_first(nVidConfigHook), [](SafetyHookContext&)
+    {
+        OverlordFix::onVidConfigEvent().executeAll();
+    }));
+}
+
 static void HookRenderer()
 {
     hRenderer = GetModuleHandleW(L"gfx_d3d_x86_s.dll");
     auto* pGetRefAPI = hRenderer ? GetProcAddress(hRenderer, "GetRefAPI") : nullptr;
 
-    if (pGetRefAPI)
-        pGetRefAPIHook = new SafetyHookInline(safetyhook::create_inline(pGetRefAPI, GetRefAPI_Hook));
+    if (!pGetRefAPI)
+        return;
+
+    pGetRefAPIHook = new SafetyHookInline(safetyhook::create_inline(pGetRefAPI, GetRefAPI_Hook));
+    HookVidConfig();
 }
 
 class Engine

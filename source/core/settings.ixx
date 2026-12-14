@@ -18,6 +18,9 @@ export enum Pref
     PREF_CONSOLEGAMMA,
     PREF_DRAWDISTANCE,
     PREF_DISPLAYMODE,
+    PREF_INTERNALRESOLUTIONX,
+    PREF_INTERNALRESOLUTIONY,
+    PREF_SCALINGFILTER,
     PREF_MAXFRAMERATE,
     PREF_CONSOLEHUD,
     PREF_FIELDOFVIEW,
@@ -34,6 +37,12 @@ export enum Pref
 // The watcher fires while SaveIniValues is still writing the file, and a read of the half written file
 // puts every setting after the write position back to its default, the field of view among them.
 std::mutex mutexIni;
+
+// 0 is off and anything else is held to the supported range.
+static int32_t SizeOrOff(int32_t nSize, int32_t nMin)
+{
+    return nSize <= 0 ? 0 : std::clamp(nSize, nMin, 8192);
+}
 
 export class CSettings
 {
@@ -62,6 +71,9 @@ public:
         mPrefs[PREF_CONSOLEGAMMA] = std::clamp(ini.ReadInteger("Graphics", "ConsoleGamma", 0), 0, 2);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(ini.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
+        mPrefs[PREF_INTERNALRESOLUTIONX] = SizeOrOff(ini.ReadInteger("Display", "InternalResolutionX", 0), 320);
+        mPrefs[PREF_INTERNALRESOLUTIONY] = SizeOrOff(ini.ReadInteger("Display", "InternalResolutionY", 0), 240);
+        mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_CONSOLEHUD] = std::clamp(ini.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 80.0f), 1.0f, 160.0f);
