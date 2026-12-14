@@ -12,6 +12,7 @@ export module settingspanel;
 import common;
 import device;
 import displaymode;
+import engine;
 import settings;
 
 static constexpr int nToggleKey = VK_F10;
@@ -41,11 +42,13 @@ static std::vector<Option> Numbers(std::initializer_list<float> values)
     return options;
 }
 
+// Counted in whole steps, so 0.1 steps do not drift.
 static std::vector<Option> Range(float fFirst, float fLast, float fStep)
 {
     std::vector<Option> options;
-    for (auto fValue = fFirst; fValue <= fLast; fValue += fStep)
-        options.push_back({ fValue, nullptr });
+    const auto nSteps = static_cast<int>(std::lround((fLast - fFirst) / fStep));
+    for (int i = 0; i <= nSteps; i++)
+        options.push_back({ fFirst + fStep * i, nullptr });
     return options;
 }
 
@@ -67,12 +70,24 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "DISPLAY MODE", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
             { { 1, "FULLSCREEN" }, { 2, "BORDERLESS" }, { 3, "WINDOWED" } }, true },
         { nullptr, "MAX FRAME RATE", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
+        { nullptr, "CONSOLE HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
         { "GRAPHICS" },
         { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } }, true },
         { nullptr, "ANISOTROPIC FILTERING", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
             { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" }, { 16, "16X" } } },
+        { nullptr, "CONSOLE GAMMA", "Graphics/ConsoleGamma", PREF_CONSOLEGAMMA, 0,
+            { { 0, "OFF" }, { 1, "CALL OF DUTY (2003)" }, { 2, "CALL OF DUTY 2" } } },
+        { nullptr, "DRAW DISTANCE", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
+            { { 1, "1X (DEFAULT)" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } } },
         { "FIELD OF VIEW" },
         { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Range(1, 160, 1) },
+        { "CONTROLLER" },
+        { nullptr, "STICK LAYOUT", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
+            { { 0, "DEFAULT" }, { 1, "SOUTHPAW" } } },
+        { nullptr, "LOOK SENSITIVITY", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
+        { nullptr, "INVERT X AXIS", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
+        { nullptr, "INVERT Y AXIS", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
+        { nullptr, "VIBRATION STRENGTH", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
         { "GENERAL" },
         { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
     };
@@ -130,7 +145,6 @@ static void RestoreDefaults()
 
 static bool bOpen = false;
 static bool bToggleWasDown = false;
-static std::atomic<bool> bBlockInput = false;
 
 static IDirect3DDevice9* pBackendDevice = nullptr;
 static LARGE_INTEGER LastFrame{};
@@ -187,24 +201,12 @@ static bool IsInputMessage(UINT nMessage)
     return bKey || bMouse || nMessage == WM_INPUT;
 }
 
-// Cbuf_AddText, text in EAX. Not thread safe, so it only runs from the window procedure on the main thread.
-static constexpr auto szAddTextPattern = "53 56 57 8B F0 8D 50 01 8A 08 40 84 C9 75 F9 2B C2 8B 15 ? ? ? ? 8B 5A 08 8B 7A 04";
-static void* pAddText = nullptr;
+// AddCommand is not thread safe, so the restart goes through the window procedure on the main thread.
 static constexpr UINT nRestartMessage = WM_APP + 0x0D2;
-
-static void AddCommand(const char* szText)
-{
-    auto* pFunction = pAddText;
-    __asm
-    {
-        mov eax, szText
-        call pFunction
-    }
-}
 
 static void ApplyRestart()
 {
-    if (pAddText)
+    if (CanAddCommand())
         PostMessageA(GameWindow(), nRestartMessage, 0, 0);
 
     bRestartPending = false;
@@ -220,7 +222,7 @@ static LRESULT CALLBACK PanelWndProc(HWND hWnd, UINT nMessage, WPARAM wParam, LP
     }
 
     const auto bSystemF10 = (nMessage == WM_SYSKEYDOWN || nMessage == WM_SYSKEYUP) && wParam == VK_F10;
-    if (bSystemF10 || (bBlockInput && IsInputMessage(nMessage)))
+    if (bSystemF10 || (GameInputBlocked() && IsInputMessage(nMessage)))
         return 0;
 
     return CallWindowProcA(GameWndProc, hWnd, nMessage, wParam, lParam);
@@ -245,7 +247,7 @@ static SafetyHookInline MouseMoveHook{};
 
 static void __cdecl MouseMove_Hook()
 {
-    if (!bBlockInput)
+    if (!GameInputBlocked())
         MouseMoveHook.ccall();
 }
 
@@ -254,10 +256,6 @@ static void HookGameCode()
     auto pattern = hook::pattern(szMouseMovePattern);
     if (!pattern.empty())
         MouseMoveHook = safetyhook::create_inline(pattern.get_first(), MouseMove_Hook);
-
-    auto addText = hook::pattern(szAddTextPattern);
-    if (!addText.empty())
-        pAddText = addText.get_first();
 }
 
 static void EnsureContext()
@@ -300,7 +298,7 @@ static void UpdateInputBlock()
     const auto bClosingKeyHeld = IsKeyHeld(VK_ESCAPE) || IsKeyHeld(nToggleKey) || IsKeyHeld(VK_RETURN)
         || IsKeyHeld(VK_SPACE) || IsKeyHeld(VK_BACK) || IsKeyHeld(VK_LBUTTON);
 
-    bBlockInput = bOpen || (bBlockInput && bClosingKeyHeld);
+    GameInputBlocked() = bOpen || (GameInputBlocked() && bClosingKeyHeld);
 }
 
 static float FrameSeconds()

@@ -122,6 +122,26 @@ workspace "COD2OverlordFix"
    }
    files { "data/plugins/*.ini" }
 
+   -- SDL3 built static from the submodule, with the file list of its own Visual C++ project.
+   local sdlProject = io.readfile("external/SDL/VisualC/SDL/SDL.vcxproj")
+   if sdlProject then
+      for sdlFile in sdlProject:gmatch('ClCompile Include="%.%.\\%.%.\\([^"]+)"') do
+         if not sdlFile:find("pch", 1, true) then
+            files { "external/SDL/" .. (sdlFile:gsub("\\", "/")) }
+         end
+      end
+   end
+   includedirs { "external/SDL/include" }
+
+   filter "files:external/SDL/**"
+      -- Per file includedirs never reach the vcxproj, options do.
+      buildoptions { "/I\"$(ProjectDir)..\\external\\SDL\\include\\build_config\"", "/I\"$(ProjectDir)..\\external\\SDL\\src\"", "/utf-8" }
+      defines { "SDL_RENDER_DISABLED", "SDL_GPU_DISABLED", "SDL_CAMERA_DISABLED", "_WINDOWS" }
+      undefines { "UNICODE", "_UNICODE" }
+   filter {}
+
+   links { "setupapi", "winmm", "imm32", "version" } -- SDL3
+
    characterset ("Unicode")
 
    pbcommands = {

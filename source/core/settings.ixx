@@ -15,9 +15,17 @@ export enum Pref
     PREF_SKIPINTRO,
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
+    PREF_CONSOLEGAMMA,
+    PREF_DRAWDISTANCE,
     PREF_DISPLAYMODE,
     PREF_MAXFRAMERATE,
+    PREF_CONSOLEHUD,
     PREF_FIELDOFVIEW,
+    PREF_STICKLAYOUT,
+    PREF_LOOKSENSITIVITY,
+    PREF_INVERTXAXIS,
+    PREF_INVERTYAXIS,
+    PREF_VIBRATION,
 
     COUNT,
 };
@@ -45,9 +53,17 @@ public:
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_MSAA] = std::clamp(ini.ReadInteger("Graphics", "MSAA", 0), 0, 8);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(ini.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
+        mPrefs[PREF_CONSOLEGAMMA] = std::clamp(ini.ReadInteger("Graphics", "ConsoleGamma", 0), 0, 2);
+        mPrefs[PREF_DRAWDISTANCE] = std::clamp(ini.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
+        mPrefs[PREF_CONSOLEHUD] = std::clamp(ini.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 80.0f), 1.0f, 160.0f);
+        mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
+        mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 0.1f, 20.0f);
+        mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
+        mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
+        mPrefs[PREF_VIBRATION] = std::clamp(ini.ReadInteger("Controller", "Vibration", 100), 0, 200);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

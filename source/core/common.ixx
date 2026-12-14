@@ -1,6 +1,7 @@
 module;
 
 #include <common.hxx>
+#include <atomic>
 #include <stacktrace>
 
 export module common;
@@ -40,6 +41,13 @@ public:
     // Ahead of IDirect3DDevice9::Reset, when default pool resources have to go.
     static Event& onDeviceResetEvent() { static Event e; return e; }
 };
+
+// Set while the F10 panel holds the keyboard, mouse and pad.
+export inline std::atomic<bool>& GameInputBlocked()
+{
+    static std::atomic<bool> bBlocked = false;
+    return bBlocked;
+}
 
 // Applies a setting now and again on every ini re-read.
 export inline void ApplyAndWatch(std::function<void()> fn)

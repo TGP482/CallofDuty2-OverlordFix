@@ -19,13 +19,23 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Display Mode** - Allows you to change between Fullscreen, Borderless and Windowed modes.
 - **Max Frame Rate** - Caps the game's frame rate using the built-in engine limiter, either at your monitor's refresh rate automatically or at a value you pick.
 - **Resolution** - Defaults to your desktop resolution and refresh rate on first launch, instead of 640x480.
+- **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, a bigger compass, a smaller stance icon, hints placed higher, bigger subtitles and bigger game messages such as "Game Saved". Changes apply from the next level load.
 
 ### Graphics
 - **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x. Changes are applied with the Apply button.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
+- **Console Gamma** - Uses the Xbox 360 gamma curve, either the Call of Duty (2003) one from Pavlov Fix or the darker Call of Duty 2 one, with the brightness slider working in every display mode.
+- **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view, which the game otherwise locks at 80, range: 1 - 160.
+
+### Controller
+- **Controller Support** - Added full SDL3 controller support with the Xbox 360 button layout, analog movement, menu navigation and button prompts in hints when a controller is in use.
+- **Stick Layout** - Default or southpaw.
+- **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
+- **Invert Axis** - Inverts gamepad look on either axis independently.
+- **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.

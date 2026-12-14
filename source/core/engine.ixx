@@ -47,6 +47,26 @@ static SafetyHookInline RegisterEnumHook{};
 
 export HMODULE hRenderer = nullptr;
 
+// Cbuf_AddText, text in EAX.
+static constexpr auto szAddTextPattern = "53 56 57 8B F0 8D 50 01 8A 08 40 84 C9 75 F9 2B C2 8B 15 ? ? ? ? 8B 5A 08 8B 7A 04";
+static void* pAddText = nullptr;
+
+export bool CanAddCommand()
+{
+    return pAddText != nullptr;
+}
+
+// Not thread safe: main thread only. The text ends in a newline.
+export void AddCommand(const char* szText)
+{
+    auto* pFunction = pAddText;
+    __asm
+    {
+        mov eax, szText
+        call pFunction
+    }
+}
+
 struct DvarWatch
 {
     std::string name;
@@ -207,6 +227,10 @@ public:
     {
         OverlordFix::onInitEvent() += []()
         {
+            auto addText = hook::pattern(szAddTextPattern);
+            if (!addText.empty())
+                pAddText = addText.get_first();
+
             CallbackHandler::RegisterCallback(L"gfx_d3d_x86_s.dll", HookRenderer);
         };
     }

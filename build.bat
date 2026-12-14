@@ -30,7 +30,7 @@ echo       %MSBUILD%
 
 rem Project
 echo [2/3] Project
-if not exist external\injector\include\injector\injector.hpp (
+if not exist external\SDL\include\SDL3\SDL.h (
     echo       fetching submodules ...
     git submodule update --init --recursive || goto :fail
 )
@@ -40,6 +40,8 @@ set "REGEN="
 if not exist build mkdir build
 (for %%F in (premake5.lua) do echo %%~tzF) > "%LIST%.new"
 dir /b /s /a-d source data\plugins >> "%LIST%.new"
+rem SDL arriving later still has to reach the project
+if exist external\SDL\VisualC\SDL\SDL.vcxproj echo SDL >> "%LIST%.new"
 fc /b "%LIST%.new" "%LIST%" >nul 2>nul || set "REGEN=1"
 if not exist build\%MOD_NAME%.vcxproj set "REGEN=1"
 if defined REGEN (
