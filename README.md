@@ -53,6 +53,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
+- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Alt+F4** - Added the ability to close the game via Alt+F4.
 
 ### Credits

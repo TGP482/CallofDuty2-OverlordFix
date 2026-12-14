@@ -13,6 +13,7 @@ import logging;
 export enum Pref
 {
     PREF_SKIPINTRO,
+    PREF_PAUSEONFOCUSLOSS,
     PREF_ANISOTROPICFILTERING,
     PREF_MSAA,
     PREF_SMAA,
@@ -70,6 +71,7 @@ public:
     {
         CIniReader ini("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
+        mPrefs[PREF_PAUSEONFOCUSLOSS] = std::clamp(ini.ReadInteger("General", "PauseOnFocusLoss", 1), 0, 1);
         mPrefs[PREF_MSAA] = std::clamp(ini.ReadInteger("Graphics", "MSAA", 0), 0, 8);
         mPrefs[PREF_SMAA] = std::clamp(ini.ReadInteger("Graphics", "SMAA", 0), 0, 1);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(ini.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);

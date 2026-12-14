@@ -113,6 +113,7 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "AIM ASSIST", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
         { "GENERAL" },
         { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
+        { nullptr, "PAUSE ON FOCUS LOSS", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
     };
 
     return rows;
