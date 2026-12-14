@@ -43,6 +43,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 
 ### General
 - **Skip Intro** - Skips the startup logo videos.
+- **Alt+F4** - Added the ability to close the game via Alt+F4.
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
