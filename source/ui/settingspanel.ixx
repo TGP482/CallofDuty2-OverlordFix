@@ -96,6 +96,7 @@ static const std::vector<PanelRow>& Rows()
             { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" }, { 16, "16X" } } },
         { nullptr, "CONSOLE GAMMA", "Graphics/ConsoleGamma", PREF_CONSOLEGAMMA, 0,
             { { 0, "OFF" }, { 1, "CALL OF DUTY (2003)" }, { 2, "CALL OF DUTY 2" } } },
+        { nullptr, "AMBIENT OCCLUSION", "Graphics/SSAO", PREF_SSAO, 0, { { 0, "OFF" }, { 1, "SSAO" } }, true },
         { nullptr, "DRAW DISTANCE", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
             { { 1, "1X (DEFAULT)" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } } },
         { "FIELD OF VIEW" },

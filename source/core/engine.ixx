@@ -51,8 +51,8 @@ export struct RenderTarget
 static_assert(offsetof(RenderTarget, nWidth) == 0x0C);
 
 // R_InitRenderTargets from its start: the frame buffer target, its address in EAX, is set up first.
-export constexpr auto szInitRenderTargetsPattern = "83 EC 24 53 55 56 57 B8 ? ? ? ? E8 ? ? ? ? 68 ? ? ? ? 68 ? ? ? ? "
-    "6A 00 FF 15 ? ? ? ? A1";
+// Stops short of +17, where Internal Resolution hooks, so later lookups still match.
+export constexpr auto szInitRenderTargetsPattern = "83 EC 24 53 55 56 57 B8 ? ? ? ? E8 ? ? ? ?";
 export constexpr ptrdiff_t nFrameBufferOperand = 8;
 
 // R_InitGraphicsApi just past R_SetVidConfig, ahead of the copy into the exe's mirror of the size.
