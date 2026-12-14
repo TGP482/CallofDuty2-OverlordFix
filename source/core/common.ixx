@@ -42,6 +42,8 @@ public:
     static Event& onDeviceResetEvent() { static Event e; return e; }
     // The renderer has filled vidConfig and not yet handed it to the exe; RendererVidConfig() may be changed.
     static Event& onVidConfigEvent() { static Event e; return e; }
+    // After the menus and the console each frame, for 2D text drawn over everything; main thread.
+    static Event& onOverlayEvent() { static Event e; return e; }
 };
 
 // Set while the F10 panel holds the keyboard, mouse and pad.

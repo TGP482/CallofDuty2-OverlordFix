@@ -8,7 +8,6 @@ export module maxfps;
 import common;
 import displaymode;
 import engine;
-import logging;
 import settings;
 
 // MaxFrameRate 1 follows the monitor; 0 and every other value go to com_maxfps as they are.
@@ -119,7 +118,7 @@ public:
         {
             auto frameWait = hook::pattern(szFrameWaitPattern);
             if (frameWait.empty())
-                return LogWarn("MaxFps: Com_Frame wait not found, the cap stays in whole milliseconds");
+                return;
 
             FrameWaitHook = safetyhook::create_mid(frameWait.get_first(nFrameWait), WaitForFrame);
         };

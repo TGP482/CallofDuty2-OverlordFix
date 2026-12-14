@@ -12,7 +12,6 @@ export module ssao;
 import common;
 import device;
 import engine;
-import logging;
 import settings;
 
 // Ambient occlusion from the scene depth, multiplied into the frame once the opaque surfaces are drawn and
@@ -292,7 +291,7 @@ static void ReadableDepth(SafetyHookContext&)
     }
 
     if (!IntzSupported(pDevice))
-        return LogWarn("Ssao: the driver has no readable depth");
+        return;
 
     IDirect3DTexture9* pTexture = nullptr;
     IDirect3DSurface9* pSurface = nullptr;
@@ -302,7 +301,7 @@ static void ReadableDepth(SafetyHookContext&)
     if (FAILED(hr) || FAILED(pTexture->GetSurfaceLevel(0, &pSurface)))
     {
         SafeRelease(pTexture);
-        return LogWarn("Ssao: no {}x{} depth texture", desc.Width, desc.Height);
+        return;
     }
 
     // The surface keeps its texture alive, and the engine releases the surface like its own depth.
@@ -377,8 +376,6 @@ static bool EnsureSetup(IDirect3DDevice9* pDevice)
         return !bSetupFailed;
 
     bSetupFailed = !CreateShaders(pDevice);
-    if (bSetupFailed)
-        LogWarn("Ssao: shaders could not be built");
 
     return !bSetupFailed;
 }
@@ -573,7 +570,7 @@ static void HookRenderer()
     auto drawSurfs = hook::module_pattern(hRenderer, szDrawSurfsPattern);
     auto viewParms = hook::module_pattern(hRenderer, szViewParmsPattern);
     if (renderTargets.empty() || drawSurfs.empty() || viewParms.empty())
-        return LogWarn("Ssao: renderer backend not found");
+        return;
 
     pFrameBuffer = *renderTargets.get_first<RenderTarget*>(nFrameBufferOperand);
     ppViewParms = *viewParms.get_first<uint8_t**>(nViewParmsOperand);

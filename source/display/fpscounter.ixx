@@ -6,7 +6,6 @@ module;
 export module fpscounter;
 
 import common;
-import logging;
 import settings;
 
 // SCR_UpdateScreen, at the renderer's end frame call after the menus and the console are drawn.
@@ -82,10 +81,11 @@ static float FrameRate()
     return fFps;
 }
 
-static void EndFrame_Hook(SafetyHookContext&)
+// HUD font text at the recomps' size, its top left at x, y on a frame 480 high from the screen's top left.
+// Only from onOverlayEvent.
+export void DrawHudText(const char* szText, float fX, float fY, bool bShadow)
 {
-    const auto fFps = FrameRate();
-    if (!OverlordFixSettings.GetInt(PREF_FPSCOUNTER) || !*ppDrawText)
+    if (!*ppDrawText)
         return;
 
     const auto fScale = fSize / fScaleUnit;
@@ -93,16 +93,27 @@ static void EndFrame_Hook(SafetyHookContext&)
     if (!pFont)
         return;
 
-    char szText[32];
-    std::snprintf(szText, sizeof(szText), "FPS: %.1f", fFps);
-
     const auto fUnit = *pScaleY;
     const auto fTextScale = (*ppTextScale)(pFont, fScale) * fUnit;
-    const auto fX = fMargin * fUnit;
-    const auto fY = (fMargin + fSize) * fUnit;
+    const auto fLeft = fX * fUnit;
+    const auto fBaseline = (fY + fSize) * fUnit;
 
-    (*ppDrawText)(szText, INT32_MAX, pFont, fX + fUnit, fY + fUnit, fTextScale, fTextScale, aBlack, 0);
-    (*ppDrawText)(szText, INT32_MAX, pFont, fX, fY, fTextScale, fTextScale, aWhite, 0);
+    if (bShadow)
+        (*ppDrawText)(szText, INT32_MAX, pFont, fLeft + fUnit, fBaseline + fUnit, fTextScale, fTextScale, aBlack, 0);
+    (*ppDrawText)(szText, INT32_MAX, pFont, fLeft, fBaseline, fTextScale, fTextScale, aWhite, 0);
+}
+
+static void EndFrame_Hook(SafetyHookContext&)
+{
+    const auto fFps = FrameRate();
+    if (OverlordFixSettings.GetInt(PREF_FPSCOUNTER))
+    {
+        char szText[32];
+        std::snprintf(szText, sizeof(szText), "FPS: %.1f", fFps);
+        DrawHudText(szText, fMargin, fMargin, true);
+    }
+
+    OverlordFix::onOverlayEvent().executeAll();
 }
 
 static SafetyHookMid EndFrameHook{};
@@ -118,7 +129,7 @@ public:
             auto drawText = hook::pattern(szDrawTextPattern);
             auto fontHandle = hook::pattern(szFontHandlePattern);
             if (updateScreen.empty() || drawText.empty() || fontHandle.empty())
-                return LogWarn("FpsCounter: screen update or text drawing not found");
+                return;
 
             ppTextScale = *drawText.get_first<TextScale_t*>(nTextScaleOperand);
             ppDrawText = reinterpret_cast<DrawText_t*>(reinterpret_cast<uint8_t*>(ppTextScale) + nDrawTextSlot);

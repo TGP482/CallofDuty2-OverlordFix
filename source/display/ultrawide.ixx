@@ -7,7 +7,6 @@ export module ultrawide;
 import common;
 import displaymode;
 import engine;
-import logging;
 
 // For r_aspectRatio auto R_SetVidConfig picks 4:3, 16:10 or 16:9, so a wider display gets a stretched
 // 16:9 frame. Given the real shape, CG_CalcFov widens the view around the same vertical fov and the HUD's
@@ -85,7 +84,6 @@ static void ApplyAspect()
 
     pConfig->fAspect = fAspect;
     pConfig->fPixelAspect = static_cast<float>(pConfig->nHeight) * fAspect / static_cast<float>(pConfig->nWidth);
-    LogInfo("Ultrawide: aspect {:.3f}", fAspect);
 }
 
 static float PlacementValue(ptrdiff_t nOffset)
@@ -154,7 +152,7 @@ static void HookScreenPlacement()
     pClientState = Operand<const int32_t*>(szClientStatePattern, 1);
 
     if (applyX.empty() || applyRect.empty() || keyCatchers.empty() || fillRect.empty() || !pClientState)
-        return LogWarn("Ultrawide: screen placement not found, menus are stretched");
+        return;
 
     pKeyCatchers = *keyCatchers.get_first<const int32_t*>(2);
     pPlacement = *applyX.get_first<const uint8_t*>(nFullScaleOperand) - nPlacementFullScaleX;

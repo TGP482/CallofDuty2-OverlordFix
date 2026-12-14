@@ -7,7 +7,6 @@ export module viewmodelfov;
 
 import common;
 import engine;
-import logging;
 import settings;
 
 // The view weapon is drawn with the scene's projection inside a depth hack: its own near plane and a depth
@@ -151,7 +150,7 @@ static void HookRenderer()
     auto depthHack = hook::module_pattern(hRenderer, szDepthHackPattern);
     auto depthRange = hook::module_pattern(hRenderer, szDepthRangePattern);
     if (depthHack.empty() || depthRange.empty())
-        return LogWarn("ViewmodelFov: depth hack not found");
+        return;
 
     const auto nProjectionZ = *depthHack.get_first<uintptr_t>(nProjectionZOperand);
     nProjectionBase = nProjectionZ - nProjectionZIndex * sizeof(float);
@@ -167,7 +166,7 @@ static void HookCgame()
     auto viewOrigin = hook::pattern(szViewOriginPattern);
     auto boltOrientation = hook::pattern(szBoltOrientationPattern);
     if (calcFov.empty() || viewOrigin.empty() || boltOrientation.empty())
-        return LogWarn("ViewmodelFov: CG_CalcFov or the effect bolts not found");
+        return;
 
     auto* pCall = calcFov.get_first<uint8_t>(nViewFovCall);
     pViewFov = pCall + 5 + *reinterpret_cast<int32_t*>(pCall + 1);

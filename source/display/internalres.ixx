@@ -9,7 +9,6 @@ export module internalres;
 import common;
 import device;
 import engine;
-import logging;
 import settings;
 import smaa;
 
@@ -121,9 +120,6 @@ static void ApplyInternalSize()
     if (!bActive)
         return;
 
-    LogInfo("InternalRes: rendering {}x{} for a {}x{} back buffer", nInternalW, nInternalH, pConfig->nWidth,
-        pConfig->nHeight);
-
     pConfig->nWidth = nInternalW;
     pConfig->nHeight = nInternalH;
 
@@ -161,7 +157,7 @@ static void SubstituteFrameBuffer(SafetyHookContext&)
         desc.MultiSampleQuality, FALSE, &pSurface, nullptr);
 
     if (FAILED(hr))
-        return LogWarn("InternalRes: the driver refused a {}x{} frame buffer", nInternalW, nInternalH);
+        return;
 
     // The engine's own GetBackBuffer reference goes; it releases the substitute in its place.
     pBackBuffer->Release();
@@ -176,7 +172,7 @@ static void HookRenderer()
     auto depthSize = hook::module_pattern(hRenderer, szDepthSizePattern);
     auto renderTargets = hook::module_pattern(hRenderer, szInitRenderTargetsPattern);
     if (depthSize.empty() || renderTargets.empty())
-        return LogWarn("InternalRes: render target setup not found");
+        return;
 
     pFrameBuffer = *renderTargets.get_first<RenderTarget*>(nFrameBufferOperand);
 

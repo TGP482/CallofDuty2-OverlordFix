@@ -7,7 +7,6 @@ export module focuspause;
 
 import common;
 import engine;
-import logging;
 import settings;
 
 // The game's own pause, as its in game menu uses it: with cl_paused set the server stops running frames
@@ -69,7 +68,7 @@ public:
             auto comFrame = hook::pattern(szComFramePattern);
             auto clientState = hook::pattern(szClientStatePattern);
             if (comFrame.empty() || clientState.empty())
-                return LogWarn("FocusPause: Com_Frame not found");
+                return;
 
             pClientState = *clientState.get_first<const int32_t*>(1);
             ComFrameHook = safetyhook::create_mid(comFrame.get_first(), UpdatePause);
