@@ -1,0 +1,62 @@
+module;
+
+#include <common.hxx>
+
+export module damageindicator;
+
+import common;
+import logging;
+
+// CG_DrawDamageDirectionIndicators moves the arrow's centre to the screen but hands the quad over in
+// 640x480 units, so the arrow keeps its 480 line size at every resolution. The quad gets the same
+// scales the centre does, as the compass draw does for its own rotated pics.
+
+// The screen scales loaded for the centre: x at +2, y at +0x1E.
+static constexpr auto szScalesPattern = "D9 05 ? ? ? ? D8 CA D8 05 ? ? ? ? D8 05 ? ? ? ? D9 5C 24 10 8B 5C 24 10 D9 05";
+static constexpr ptrdiff_t nScaleXOperand = 2;
+static constexpr ptrdiff_t nScaleYOperand = 0x1E;
+
+// The call to CG_DrawRotatedPic, the quad in EDX.
+static constexpr auto szDrawPicPattern = "8D 54 24 3C E8 ? ? ? ? 83 C4 14 83 C6 0C";
+static constexpr ptrdiff_t nDrawPicCall = 4;
+
+// Four corners, x then y.
+static constexpr size_t nQuadFloats = 8;
+
+static const float* pScaleX = nullptr;
+static const float* pScaleY = nullptr;
+static float aScaledQuad[nQuadFloats]{};
+
+// The game's quad is reused for every arrow, so the scaled copy goes in its place.
+static void DrawPic_Hook(SafetyHookContext& ctx)
+{
+    const auto* pQuad = reinterpret_cast<const float*>(ctx.edx);
+    for (size_t i = 0; i < nQuadFloats; i += 2)
+    {
+        aScaledQuad[i] = pQuad[i] * *pScaleX;
+        aScaledQuad[i + 1] = pQuad[i + 1] * *pScaleY;
+    }
+
+    ctx.edx = reinterpret_cast<uintptr_t>(aScaledQuad);
+}
+
+static SafetyHookMid DrawPicHook{};
+
+class DamageIndicator
+{
+public:
+    DamageIndicator()
+    {
+        OverlordFix::onInitEvent() += []()
+        {
+            auto scales = hook::pattern(szScalesPattern);
+            auto drawPic = hook::pattern(szDrawPicPattern);
+            if (scales.empty() || drawPic.empty())
+                return LogWarn("DamageIndicator: CG_DrawDamageDirectionIndicators not found");
+
+            pScaleX = *scales.get_first<const float*>(nScaleXOperand);
+            pScaleY = *scales.get_first<const float*>(nScaleYOperand);
+            DrawPicHook = safetyhook::create_mid(drawPic.get_first(nDrawPicCall), DrawPic_Hook);
+        };
+    }
+} DamageIndicator;
