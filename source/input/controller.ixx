@@ -110,9 +110,10 @@ static constexpr int32_t nKeyLeftArrow = 156;
 static constexpr int32_t nKeyRightArrow = 157;
 static constexpr int32_t nKeyMouse1 = 200;
 
-// gpad_stick_deadzone_min, gpad_button_deadzone, gpad_stick_pressed and gpad_menu_scroll_delay as the xex
-// registers them (0x822CC1B0).
+// gpad_stick_deadzone_min and max, gpad_button_deadzone, gpad_stick_pressed and gpad_menu_scroll_delay as
+// the xex registers them (0x822CC1B0).
 static constexpr float fStickDeadzone = 0.25f;
+static constexpr float fStickDeadzoneMax = 0.01f;
 static constexpr float fTriggerDeadzone = 0.13f;
 static constexpr float fStickPressed = 0.4f;
 static constexpr uint64_t nMenuRepeatMilliseconds = 210;
@@ -292,7 +293,8 @@ static void Stick(Sint16 nRawX, Sint16 nRawY, float& fOutX, float& fOutY)
         return;
     }
 
-    const auto fScaled = (std::min)((fMagnitude - fStickDeadzone) / (1.0f - fStickDeadzone), 1.0f);
+    const auto fRange = 1.0f - fStickDeadzone - fStickDeadzoneMax;
+    const auto fScaled = (std::min)((fMagnitude - fStickDeadzone) / fRange, 1.0f);
     fOutX = fX / fMagnitude * fScaled;
     fOutY = fY / fMagnitude * fScaled;
 }
@@ -867,6 +869,18 @@ static float TurnRate(const char* szName)
     return pDvar ? pDvar->fValue : 140.0f;
 }
 
+// The xex's CL_GamepadMove stretches the stick's circle to the keyboard's square, so a full diagonal
+// gives both axes in full like two keys do. Without it the engine's diagonal runs at 0.707.
+static float SquareScale(float fX, float fY)
+{
+    const auto fMajor = (std::max)(std::abs(fX), std::abs(fY));
+    if (fMajor == 0.0f)
+        return 1.0f;
+
+    const auto fRatio = (std::min)(std::abs(fX), std::abs(fY)) / fMajor;
+    return std::sqrt(1.0f + fRatio * fRatio);
+}
+
 static void ApplyStickLook(float fDelta)
 {
     // A curve on the stick's distance from centre keeps small moves fine and the edge fast;
@@ -874,7 +888,7 @@ static void ApplyStickLook(float fDelta)
     const auto fScale = 0.1875f * (fSensitivity.load() - 1.0f) + 0.5f;
     const auto fAdsScale = bAdsHeld ? fAdsLookScale : 1.0f;
     const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
-    const auto fCurve = fLook * fLook * fScale * fAdsScale;
+    const auto fCurve = fLook * fLook * fScale * fAdsScale * SquareScale(fLookX, fLookY);
 
     const auto assist = AimAssistFrame({ fDelta, fLookX, bAdsHeld });
     const auto fYaw = fLookX * fCurve * assist.fYawScale * (bInvertX ? -1.0f : 1.0f);
@@ -893,8 +907,9 @@ static void CreateCmd_Hook(SafetyHookContext& ctx)
         return;
 
     auto* pCmd = reinterpret_cast<uint8_t*>(ctx.edi);
-    AddMove(pCmd, nCmdForward, fMoveForward);
-    AddMove(pCmd, nCmdRight, fMoveRight);
+    const auto fSquare = SquareScale(fMoveRight, fMoveForward);
+    AddMove(pCmd, nCmdForward, fMoveForward * fSquare);
+    AddMove(pCmd, nCmdRight, fMoveRight * fSquare);
     ApplyStickLook(fDelta);
 }
 
