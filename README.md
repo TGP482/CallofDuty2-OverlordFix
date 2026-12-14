@@ -34,7 +34,8 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.
 
 ### Field of View
-- **Field of View** - Adjusts the base gameplay field of view, which the game otherwise locks at 80, range: 1 - 160.
+- **Field of View** - Adjusts the base gameplay field of view.
+- **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
 
 ### Audio
 - **EAX** - Restores the Creative Labs EAX sound providers in the sound options through DSOAL.

@@ -101,6 +101,8 @@ static const std::vector<PanelRow>& Rows()
             { { 1, "1X (DEFAULT)" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } } },
         { "FIELD OF VIEW" },
         { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
+        { nullptr, "VIEWMODEL FIELD OF VIEW", "FieldOfView/ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, 80,
+            Fovs() },
         { "CONTROLLER" },
         { nullptr, "STICK LAYOUT", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
             { { 0, "DEFAULT" }, { 1, "SOUTHPAW" } } },

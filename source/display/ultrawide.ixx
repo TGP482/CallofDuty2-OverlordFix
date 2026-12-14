@@ -32,7 +32,7 @@ static constexpr ptrdiff_t nPlacementViewportH = 0x30;
 
 // SCR_DrawScreenField reads the client state, then the key catchers.
 static constexpr auto szClientStatePattern = "A1 ? ? ? ? 83 F8 05 75 18 6A 00 6A 00 68";
-static constexpr auto szKeyCatchersPattern = "F6 05 ? ? ? ? 08 74 0E 83 3D ? ? ? ? 01 74 05 E8";
+static constexpr auto szKeyCatchersPattern = "F6 05 ? ? ? ? 08 74 0E 83 3D ? ? ? ? 01 74 05";
 
 static constexpr ptrdiff_t nUiRefreshCall = 18;
 

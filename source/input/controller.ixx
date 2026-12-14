@@ -36,7 +36,7 @@ static constexpr ptrdiff_t nViewAnglesOperand = 9;
 
 // SCR_DrawScreenField reads the client state, then the key catchers.
 static constexpr auto szClientStatePattern = "A1 ? ? ? ? 83 F8 05 75 18 6A 00 6A 00 68";
-static constexpr auto szKeyCatchersPattern = "F6 05 ? ? ? ? 08 74 0E 83 3D ? ? ? ? 01 74 05 E8";
+static constexpr auto szKeyCatchersPattern = "F6 05 ? ? ? ? 08 74 0E 83 3D ? ? ? ? 01 74 05";
 
 // CG_EntityEvent, event id in EAX and the centity in ECX; its debug print indexes the event names.
 static constexpr auto szEntityEventPattern = "83 EC 4C 53 55 56 57 8B F8 85 FF 8B D9 75 25";

@@ -13,7 +13,8 @@ workspace "COD2OverlordFix"
    language "C++"
    targetdir "bin/%{cfg.buildcfg}"
    targetextension ".asi"
-   buildoptions { "/dxifcInlineFunctions-" }
+   -- /FS: parallel cl.exe runs share one .pdb.
+   buildoptions { "/dxifcInlineFunctions-", "/FS" }
 
    -- rc.exe drops /D values with spaces, so the resource reads a generated header.
    local rscStrings = {
