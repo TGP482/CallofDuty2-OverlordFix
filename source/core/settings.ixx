@@ -31,6 +31,10 @@ export enum Pref
     COUNT,
 };
 
+// The watcher fires while SaveIniValues is still writing the file, and a read of the half written file
+// puts every setting after the write position back to its default, the field of view among them.
+std::mutex mutexIni;
+
 export class CSettings
 {
 private:
@@ -43,6 +47,7 @@ private:
         if (change_type != filewatch::Event::modified)
             return;
 
+        std::scoped_lock lock(mutexIni);
         ReadIniSettings();
         OverlordFix::onIniFileChange().executeAll();
     }
@@ -123,6 +128,7 @@ static std::string WithValue(const std::string& line, size_t nEquals, const std:
 // Keys are "Section/Key". Applied ahead of the file watcher, so a vid_restart right after already sees them.
 export void SaveIniValues(const std::map<std::string, std::string>& changes)
 {
+    std::scoped_lock lock(mutexIni);
     const auto path = CIniReader("").GetIniPath();
     std::ifstream in(path);
     if (!in)

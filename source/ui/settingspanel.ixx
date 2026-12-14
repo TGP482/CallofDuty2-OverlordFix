@@ -59,6 +59,13 @@ static std::vector<Option> FrameRates()
     return options;
 }
 
+static std::vector<Option> Fovs()
+{
+    auto options = Range(1, 160, 1);
+    options[80 - 1].szLabel = "80 (DEFAULT)";
+    return options;
+}
+
 static const std::vector<Option> OffOn{ { 0, "OFF" }, { 1, "ON" } };
 
 // Same names, ranges and defaults as the ini.
@@ -80,7 +87,7 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "DRAW DISTANCE", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
             { { 1, "1X (DEFAULT)" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } } },
         { "FIELD OF VIEW" },
-        { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Range(1, 160, 1) },
+        { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
         { "CONTROLLER" },
         { nullptr, "STICK LAYOUT", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
             { { 0, "DEFAULT" }, { 1, "SOUTHPAW" } } },
