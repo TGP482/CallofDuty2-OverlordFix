@@ -40,6 +40,14 @@ static std::vector<Option> Numbers(std::initializer_list<float> values)
     return options;
 }
 
+static std::vector<Option> Range(float fFirst, float fLast, float fStep)
+{
+    std::vector<Option> options;
+    for (auto fValue = fFirst; fValue <= fLast; fValue += fStep)
+        options.push_back({ fValue, nullptr });
+    return options;
+}
+
 static std::vector<Option> FrameRates()
 {
     auto options = Numbers({ 30, 60, 75, 90, 100, 120, 144, 165, 240, 360 });
@@ -58,6 +66,8 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "Display Mode", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
             { { 1, "Fullscreen" }, { 2, "Borderless" }, { 3, "Windowed" } } },
         { nullptr, "Max Frame Rate", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
+        { "Field of View" },
+        { nullptr, "Field of View", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Range(1, 160, 1) },
         { "General" },
         { nullptr, "Skip Intro", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
     };

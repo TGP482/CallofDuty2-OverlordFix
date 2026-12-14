@@ -59,13 +59,6 @@ struct EnumDefault
     std::function<int32_t(const char** ppNames, int32_t nDefault)> fn;
 };
 
-struct FloatRange
-{
-    std::string name;
-    float fMin;
-    float fMax;
-};
-
 static std::vector<DvarWatch>& Watches()
 {
     static std::vector<DvarWatch> watches;
@@ -76,12 +69,6 @@ static std::vector<EnumDefault>& EnumDefaults()
 {
     static std::vector<EnumDefault> defaults;
     return defaults;
-}
-
-static std::vector<FloatRange>& FloatRanges()
-{
-    static std::vector<FloatRange> ranges;
-    return ranges;
 }
 
 static bool SameName(const std::string& name, const char* szName)
@@ -117,15 +104,6 @@ static Dvar* __cdecl RegisterInt_Hook(const char* szName, int32_t nValue, int32_
 
 static Dvar* __cdecl RegisterFloat_Hook(const char* szName, float fValue, float fMin, float fMax, int32_t nFlags)
 {
-    for (const auto& range : FloatRanges())
-    {
-        if (!SameName(range.name, szName))
-            continue;
-
-        fMin = range.fMin;
-        fMax = range.fMax;
-    }
-
     auto* pDvar = RegisterFloatHook.ccall<Dvar*>(szName, fValue, fMin, fMax, nFlags);
     NotifyRegistered(szName, pDvar);
     return pDvar;
@@ -175,12 +153,6 @@ export void ApplyToDvar(const char* szName, void (*fn)(Dvar*))
 export void SetEnumDefault(std::string name, std::function<int32_t(const char** ppNames, int32_t nDefault)> fn)
 {
     EnumDefaults().push_back({ std::move(name), std::move(fn) });
-}
-
-// Replaces the range a float dvar is registered with, so the console and config.cfg can set it.
-export void SetFloatRange(std::string name, float fMin, float fMax)
-{
-    FloatRanges().push_back({ std::move(name), fMin, fMax });
 }
 
 // The table entries are the exe's own functions, so hooking them covers the exe's registrations too.

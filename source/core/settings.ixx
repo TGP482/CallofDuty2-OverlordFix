@@ -15,6 +15,7 @@ export enum Pref
     PREF_SKIPINTRO,
     PREF_DISPLAYMODE,
     PREF_MAXFRAMERATE,
+    PREF_FIELDOFVIEW,
 
     COUNT,
 };
@@ -42,6 +43,7 @@ public:
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
+        mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 80.0f), 1.0f, 160.0f);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()
