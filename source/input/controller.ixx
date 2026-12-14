@@ -25,6 +25,9 @@ static constexpr auto szInFramePattern = "68 ? ? ? ? E8 ? ? ? ? 83 C4 04 85 C0 7
 // Sys_QueEvent: time in EAX, then type, value, value2, ptr length and ptr on the stack.
 static constexpr auto szQueEventPattern = "8B 0D ? ? ? ? 8B 15 ? ? ? ? 56 57 8B F8 8B C1 25 FF 00 00 00";
 
+// CL_MouseEvent, dx in EAX and dy in EDX. IN_MouseMove calls it only when the mouse really moved.
+static constexpr auto szMouseEventPattern = "F6 05 ? ? ? ? 08 74 05 E9 ? ? ? ? 8B 0D ? ? ? ? 53 8A 59 08";
+
 // CL_CreateCmd just after CL_MouseMove, usercmd in EDI. The FLD reads the view pitch.
 static constexpr auto szCreateCmdPattern = "8B FE E8 ? ? ? ? D9 05 ? ? ? ? D8 64 24 10";
 static constexpr ptrdiff_t nCreateCmdHook = 7;
@@ -378,10 +381,14 @@ static void StartPadThread()
     std::thread(PadThread).detach();
 }
 
+// Main thread only, like the window procedure.
+static bool bQueueingOwnKey = false;
+
 static void QueueKey(int32_t nKey, int32_t nDown)
 {
     auto* pFunction = game.pQueEvent;
     const auto nType = nEventKey;
+    bQueueingOwnKey = true;
     __asm
     {
         push 0
@@ -393,6 +400,7 @@ static void QueueKey(int32_t nKey, int32_t nDown)
         call pFunction
         add esp, 0x14
     }
+    bQueueingOwnKey = false;
 }
 
 static void Tap(int32_t nKey)
@@ -556,21 +564,6 @@ static void TickSkip(const PadState& state)
     nHeldMenuButtons = state.nButtons;
 }
 
-// Any keyboard or mouse input since the last frame hands prompts back to the keyboard.
-static void UpdateLastDevice()
-{
-    static DWORD nLastInput = 0;
-
-    LASTINPUTINFO info{ sizeof(info) };
-    if (!GetLastInputInfo(&info))
-        return;
-
-    if (nLastInput != 0 && info.dwTime != nLastInput)
-        bPadActive = false;
-
-    nLastInput = info.dwTime;
-}
-
 // Rumble on damage follows the player's health, so falls and explosions count as well as bullets.
 static void UpdateDamageRumble()
 {
@@ -591,7 +584,6 @@ static SafetyHookInline InFrameHook{};
 static void __cdecl InFrame_Hook()
 {
     InFrameHook.ccall();
-    UpdateLastDevice();
 
     PadState state{};
     {
@@ -779,6 +771,33 @@ static bool FindEngine()
 
 static SafetyHookMid CreateCmdHook{};
 static SafetyHookMid EntityEventHook{};
+static SafetyHookMid QueEventHook{};
+static SafetyHookMid MouseEventHook{};
+
+// Only real keyboard and mouse input hands prompts back. Windows counts pad input as user input too,
+// so GetLastInputInfo cannot tell the two apart.
+static void QueEvent_Hook(SafetyHookContext& ctx)
+{
+    const auto nType = *reinterpret_cast<int32_t*>(ctx.esp + 4);
+    if (nType == nEventKey && !bQueueingOwnKey)
+        bPadActive = false;
+}
+
+static void MouseEvent_Hook(SafetyHookContext&)
+{
+    bPadActive = false;
+}
+
+static void HookKeyboardAndMouse()
+{
+    QueEventHook = safetyhook::create_mid(game.pQueEvent, QueEvent_Hook);
+
+    auto mouseEvent = hook::pattern(szMouseEventPattern);
+    if (mouseEvent.empty())
+        return LogWarn("Controller: CL_MouseEvent not found, only keys hand prompts back");
+
+    MouseEventHook = safetyhook::create_mid(mouseEvent.get_first(), MouseEvent_Hook);
+}
 
 static void HookRumbleEvents()
 {
@@ -803,6 +822,7 @@ static void InstallHooks()
     StartPadThread();
     InFrameHook = safetyhook::create_inline(inFrame.get_first(), InFrame_Hook);
     CreateCmdHook = safetyhook::create_mid(createCmd.get_first(nCreateCmdHook), CreateCmd_Hook);
+    HookKeyboardAndMouse();
     HookRumbleEvents();
 }
 
