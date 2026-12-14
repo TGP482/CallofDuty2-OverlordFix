@@ -13,6 +13,7 @@ import logging;
 export enum Pref
 {
     PREF_SKIPINTRO,
+    PREF_DISPLAYMODE,
 
     COUNT,
 };
@@ -38,6 +39,7 @@ public:
     {
         CIniReader ini("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
+        mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

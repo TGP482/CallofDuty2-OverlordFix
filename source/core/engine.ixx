@@ -160,6 +160,18 @@ export void WatchDvar(std::string name, std::function<void(Dvar*)> fn)
     Watches().push_back({ std::move(name), std::move(fn) });
 }
 
+// Applies a setting to the dvar whenever it registers and on every ini re-read.
+export void ApplyToDvar(const char* szName, void (*fn)(Dvar*))
+{
+    WatchDvar(szName, fn);
+
+    COD2Fix::onIniFileChange() += [szName, fn]()
+    {
+        if (auto* pDvar = FindDvar(szName))
+            fn(pDvar);
+    };
+}
+
 // Picks the default of an enum dvar from its value names; a value from config.cfg still wins.
 export void SetEnumDefault(std::string name, std::function<int32_t(const char** ppNames, int32_t nDefault)> fn)
 {

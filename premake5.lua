@@ -94,10 +94,12 @@ workspace "COD2Fix"
    files { "source/**.h", "source/**.hpp", "source/**.cpp", "source/**.hxx", "source/**.ixx" }
    files { "source/resources/Versioninfo.rc" }
 
+   includedirs { "external/hooking" }
    includedirs { "external/injector/include" }
    includedirs { "external/injector/safetyhook/include" }
    includedirs { "external/injector/zydis" }
    includedirs { "external/inireader" }
+   files { "external/hooking/Hooking.Patterns.h", "external/hooking/Hooking.Patterns.cpp" }
    -- Globbing the submodules silently drops safetyhook and zydis, so list them.
    files { "external/injector/safetyhook/include/safetyhook.hpp" }
    files {
@@ -118,7 +120,9 @@ workspace "COD2Fix"
       "for %%P in (\"!UFDIR!.\") do set \"UFDIR=%%~fP\"",
       "for %%S in (\"$(TargetPath)\") do (set \"UFSRC=%%~fS\" & set \"UFNAME=%%~nxS\")",
       "set \"UFDST=!UFDIR!\\!UFNAME!\"",
-      "if not exist \"!UFDIR!\\\" goto :UFDONE",
+      -- No game install, nothing to copy; a fresh install has no plugins folder yet.
+      "if not exist \"!UFDIR!\\..\\\" goto :UFDONE",
+      "if not exist \"!UFDIR!\\\" mkdir \"!UFDIR!\"",
       "if /I \"!UFSRC!\"==\"!UFDST!\" goto :UFDONE",
       -- The running game locks the asi, fail loudly instead of keeping the old one.
       "copy /y \"!UFSRC!\" \"!UFDST!\" >nul || (echo COD2Fix: could not replace \"!UFDST!\", close the game and build again & endlocal & exit /b 1)",
