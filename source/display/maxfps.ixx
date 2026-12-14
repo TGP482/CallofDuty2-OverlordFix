@@ -7,7 +7,6 @@ export module maxfps;
 import common;
 import displaymode;
 import engine;
-import logging;
 import settings;
 
 // MaxFrameRate 1 follows the monitor; 0 and every other value go to com_maxfps as they are.
@@ -37,14 +36,13 @@ static int32_t DisplayRefreshRate()
 // com_maxfps is the engine's own limiter, where 0 means no cap.
 static void ApplyMaxFps(Dvar* pMaxFps)
 {
-    const auto nSetting = COD2FixSettings.GetInt(PREF_MAXFRAMERATE);
+    const auto nSetting = OverlordFixSettings.GetInt(PREF_MAXFRAMERATE);
     auto nFps = nSetting;
 
     if (nSetting == nMaxFpsDisplay)
         nFps = DisplayRefreshRate();
 
     pMaxFps->nValue = nFps;
-    LogInfo("MaxFps: setting {} com_maxfps {}", nSetting, nFps);
 }
 
 class MaxFps

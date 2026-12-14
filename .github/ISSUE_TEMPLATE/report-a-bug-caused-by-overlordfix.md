@@ -1,8 +1,8 @@
 ---
-name: Report a bug caused by COD2Fix
+name: Report a bug caused by OverlordFix
 about: Create a report to help reproduce and fix the issue
-title: "[COD2Fix Bug]"
-labels: COD2Fix Bug
+title: "[OverlordFix Bug]"
+labels: OverlordFix Bug
 assignees: ''
 
 ---

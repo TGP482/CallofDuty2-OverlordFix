@@ -32,7 +32,7 @@ private:
             return;
 
         ReadIniSettings();
-        COD2Fix::onIniFileChange().executeAll();
+        OverlordFix::onIniFileChange().executeAll();
     }
 
 public:
@@ -60,25 +60,25 @@ public:
     {
         return std::holds_alternative<float>(mPrefs[name]) ? GetFloat(name) : static_cast<float>(GetInt(name));
     }
-} COD2FixSettings;
+} OverlordFixSettings;
 
 // Reads a setting into a variable now and on every ini re-read; T covers atomics too.
 export template<class T>
 void BindBool(T& target, Pref pref)
 {
-    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetInt(pref) != 0; });
+    ApplyAndWatch([&target, pref]() { target = OverlordFixSettings.GetInt(pref) != 0; });
 }
 
 export template<class T>
 void BindInt(T& target, Pref pref)
 {
-    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetInt(pref); });
+    ApplyAndWatch([&target, pref]() { target = OverlordFixSettings.GetInt(pref); });
 }
 
 export template<class T>
 void BindFloat(T& target, Pref pref)
 {
-    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetFloat(pref); });
+    ApplyAndWatch([&target, pref]() { target = OverlordFixSettings.GetFloat(pref); });
 }
 
 // Only the number is swapped, so the line keeps its comment.
@@ -132,6 +132,6 @@ export void SaveIniValues(const std::map<std::string, std::string>& changes)
         out << l << '\n';
     out.close();
 
-    COD2FixSettings.ReadIniSettings();
-    COD2Fix::onIniFileChange().executeAll();
+    OverlordFixSettings.ReadIniSettings();
+    OverlordFix::onIniFileChange().executeAll();
 }

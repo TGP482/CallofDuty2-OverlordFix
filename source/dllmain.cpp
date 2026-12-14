@@ -7,9 +7,9 @@ import settings;
 
 static void Init()
 {
-    COD2FixSettings.ReadIniSettings();
-    COD2Fix::onStartupPromptEvent().executeAll();
-    COD2Fix::onInitEvent().executeAll();
+    OverlordFixSettings.ReadIniSettings();
+    OverlordFix::onStartupPromptEvent().executeAll();
+    OverlordFix::onInitEvent().executeAll();
 }
 
 extern "C" void __declspec(dllexport) InitializeASI()
@@ -25,7 +25,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
         InitializeASI();
 
     if (reason == DLL_PROCESS_DETACH)
-        COD2Fix::onShutdownEvent().executeAll();
+        OverlordFix::onShutdownEvent().executeAll();
 
     return TRUE;
 }

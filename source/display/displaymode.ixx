@@ -7,7 +7,6 @@ export module displaymode;
 
 import common;
 import engine;
-import logging;
 import settings;
 
 enum DisplayMode
@@ -48,7 +47,7 @@ static void CreateWindow_Hook(SafetyHookContext& ctx)
     auto* pArgs = reinterpret_cast<CreateWindowArgs*>(ctx.esp);
     pArgs->nExStyle &= ~WS_EX_TOPMOST;
 
-    const auto nMode = COD2FixSettings.GetInt(PREF_DISPLAYMODE);
+    const auto nMode = OverlordFixSettings.GetInt(PREF_DISPLAYMODE);
     if (nMode == DISPLAY_BORDERLESS)
     {
         MONITORINFO monitor{ sizeof(monitor) };
@@ -62,9 +61,6 @@ static void CreateWindow_Hook(SafetyHookContext& ctx)
         pArgs->nWidth = monitor.rcMonitor.right - monitor.rcMonitor.left;
         pArgs->nHeight = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
     }
-
-    LogInfo("DisplayMode: mode {} window {}x{} at {},{} style {:08X} exstyle {:08X}", nMode, pArgs->nWidth,
-        pArgs->nHeight, pArgs->nX, pArgs->nY, pArgs->nStyle, pArgs->nExStyle);
 }
 
 static void HookWindow()
@@ -76,7 +72,7 @@ static void HookWindow()
     hHooked = hRenderer;
     auto pattern = hook::module_pattern(hRenderer, szCreateWindowPattern);
     if (pattern.empty())
-        return LogWarn("DisplayMode: CreateWindowExA call not found");
+        return;
 
     auto* pCall = pattern.get_first(nCreateWindowCall);
     auto* pResult = pattern.get_first(nCreateWindowResult);
@@ -97,10 +93,10 @@ public:
         // r_fullscreen latches, so a change applies on the next vid_restart like the game's own option.
         ApplyToDvar("r_fullscreen", [](Dvar* pFullscreen)
         {
-            pFullscreen->bValue = COD2FixSettings.GetInt(PREF_DISPLAYMODE) == DISPLAY_FULLSCREEN;
+            pFullscreen->bValue = OverlordFixSettings.GetInt(PREF_DISPLAYMODE) == DISPLAY_FULLSCREEN;
         });
 
-        COD2Fix::onRendererLoadEvent() += []()
+        OverlordFix::onRendererLoadEvent() += []()
         {
             HookWindow();
         };

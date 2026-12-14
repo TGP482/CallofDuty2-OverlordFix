@@ -4,7 +4,7 @@ newoption {
     description = "Current version",
 }
 
-workspace "COD2Fix"
+workspace "COD2OverlordFix"
    configurations { "Release", "Debug" }
    architecture "x86"
    location "build"
@@ -17,13 +17,13 @@ workspace "COD2Fix"
 
    -- rc.exe drops /D values with spaces, so the resource reads a generated header.
    local rscStrings = {
-      { "CompanyName",      "COD2Fix" },
+      { "CompanyName",      "COD2OverlordFix" },
       { "LegalCopyright",   "MIT license" },
-      { "InternalName",     "COD2Fix" },
-      { "ProductName",      "COD2Fix" },
-      { "OriginalFilename", "COD2Fix.asi" },
-      { "FileDescription",  "Call of Duty 2 Fix" },
-      { "UpdateUrl",        "https://github.com/TGP482/CallofDuty2.Fix" },
+      { "InternalName",     "COD2OverlordFix" },
+      { "ProductName",      "COD2OverlordFix" },
+      { "OriginalFilename", "COD2OverlordFix.asi" },
+      { "FileDescription",  "Call of Duty 2 Overlord Fix" },
+      { "UpdateUrl",        "https://github.com/TGP482/CallofDuty2-OverlordFix" },
    }
 
    -- tonumber strips the leading zero, RC reads 09 as octal.
@@ -99,6 +99,7 @@ workspace "COD2Fix"
    includedirs { "external/injector/safetyhook/include" }
    includedirs { "external/injector/zydis" }
    includedirs { "external/inireader" }
+   includedirs { "external/imgui" }
    files { "external/hooking/Hooking.Patterns.h", "external/hooking/Hooking.Patterns.cpp" }
    -- Globbing the submodules silently drops safetyhook and zydis, so list them.
    files { "external/injector/safetyhook/include/safetyhook.hpp" }
@@ -112,21 +113,28 @@ workspace "COD2Fix"
       "external/injector/safetyhook/src/vmt_hook.cpp",
    }
    files { "external/injector/zydis/Zydis.h", "external/injector/zydis/Zydis.c" }
+   files {
+      "external/imgui/imgui.cpp",
+      "external/imgui/imgui_draw.cpp",
+      "external/imgui/imgui_tables.cpp",
+      "external/imgui/imgui_widgets.cpp",
+      "external/imgui/backends/imgui_impl_dx9.cpp",
+   }
    files { "data/plugins/*.ini" }
 
    characterset ("Unicode")
 
    pbcommands = {
-      "for %%P in (\"!UFDIR!.\") do set \"UFDIR=%%~fP\"",
-      "for %%S in (\"$(TargetPath)\") do (set \"UFSRC=%%~fS\" & set \"UFNAME=%%~nxS\")",
-      "set \"UFDST=!UFDIR!\\!UFNAME!\"",
+      "for %%P in (\"!OFDIR!.\") do set \"OFDIR=%%~fP\"",
+      "for %%S in (\"$(TargetPath)\") do (set \"OFSRC=%%~fS\" & set \"OFNAME=%%~nxS\")",
+      "set \"OFDST=!OFDIR!\\!OFNAME!\"",
       -- No game install, nothing to copy; a fresh install has no plugins folder yet.
-      "if not exist \"!UFDIR!\\..\\\" goto :UFDONE",
-      "if not exist \"!UFDIR!\\\" mkdir \"!UFDIR!\"",
-      "if /I \"!UFSRC!\"==\"!UFDST!\" goto :UFDONE",
+      "if not exist \"!OFDIR!\\..\\\" goto :OFDONE",
+      "if not exist \"!OFDIR!\\\" mkdir \"!OFDIR!\"",
+      "if /I \"!OFSRC!\"==\"!OFDST!\" goto :OFDONE",
       -- The running game locks the asi, fail loudly instead of keeping the old one.
-      "copy /y \"!UFSRC!\" \"!UFDST!\" >nul || (echo COD2Fix: could not replace \"!UFDST!\", close the game and build again & endlocal & exit /b 1)",
-      ":UFDONE",
+      "copy /y \"!OFSRC!\" \"!OFDST!\" >nul || (echo COD2OverlordFix: could not replace \"!OFDST!\", close the game and build again & endlocal & exit /b 1)",
+      ":OFDONE",
       "endlocal",
       "exit /b 0" }
 
@@ -135,7 +143,7 @@ workspace "COD2Fix"
       if (gamepath) then
          local cmdcopy = {
             "setlocal EnableExtensions EnableDelayedExpansion",
-            "set \"UFDIR=" .. (gamepath .. pluginspath):gsub("([^/\\])$", "%1/") .. "\"",
+            "set \"OFDIR=" .. (gamepath .. pluginspath):gsub("([^/\\])$", "%1/") .. "\"",
          }
          for _, cmd in ipairs(pbcommands) do
             table.insert(cmdcopy, cmd)
@@ -160,5 +168,5 @@ workspace "COD2Fix"
       optimize "On"
       staticruntime "On"
 
-project "COD2Fix"
+project "COD2OverlordFix"
    setpaths(os.getenv("COD2DIR") or "C:/Program Files (x86)/Steam/steamapps/common/Call of Duty 2/", "CoD2SP_s.exe", "plugins/")

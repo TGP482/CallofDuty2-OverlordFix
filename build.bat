@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set "MOD_TITLE=Call of Duty 2 Fix"
-set "MOD_NAME=COD2Fix"
+set "MOD_TITLE=Call of Duty 2 Overlord Fix"
+set "MOD_NAME=COD2OverlordFix"
 title %MOD_TITLE% - Build
 cd /d "%~dp0"
 echo.

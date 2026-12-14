@@ -283,7 +283,7 @@ static void LogSystemInfo()
 {
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    LogInfo("Starting COD2Fix {} ({}) at {:04}-{:02}-{:02} {:02}:{:02}:{:02}", rsc_Version, rsc_FileVersion,
+    LogInfo("Starting OverlordFix {} ({}) at {:04}-{:02}-{:02} {:02}:{:02}:{:02}", rsc_Version, rsc_FileVersion,
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
 
     const auto asiPath = SelfPath();
@@ -348,7 +348,7 @@ class Logging
 public:
     Logging()
     {
-        COD2Fix::onInitEvent().add([]()
+        OverlordFix::onInitEvent().add([]()
         {
             LogSystemInfo();
             std::thread(WatchToggleKey).detach();

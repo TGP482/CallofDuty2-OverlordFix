@@ -5,7 +5,6 @@ module;
 export module engine;
 
 import common;
-import logging;
 
 // Console variable as the engine lays it out; current value at 0x08.
 export struct Dvar
@@ -165,7 +164,7 @@ export void ApplyToDvar(const char* szName, void (*fn)(Dvar*))
 {
     WatchDvar(szName, fn);
 
-    COD2Fix::onIniFileChange() += [szName, fn]()
+    OverlordFix::onIniFileChange() += [szName, fn]()
     {
         if (auto* pDvar = FindDvar(szName))
             fn(pDvar);
@@ -194,10 +193,6 @@ static void HookDvarFunctions(uint8_t* pImport)
     RegisterIntHook = safetyhook::create_inline(Entry(RefImport::nRegisterInt), RegisterInt_Hook);
     RegisterFloatHook = safetyhook::create_inline(Entry(RefImport::nRegisterFloat), RegisterFloat_Hook);
     RegisterEnumHook = safetyhook::create_inline(Entry(RefImport::nRegisterEnum), RegisterEnum_Hook);
-
-    LogInfo("Engine: FindVar {} bool {} int {} float {} enum {}", Entry(RefImport::nFindVar),
-        RegisterBoolHook.enabled(), RegisterIntHook.enabled(), RegisterFloatHook.enabled(),
-        RegisterEnumHook.enabled());
 }
 
 // Leaked on purpose: the renderer can be unloaded, and a destructor would restore bytes into freed memory.
@@ -205,9 +200,7 @@ static SafetyHookInline* pGetRefAPIHook = nullptr;
 
 static void* __cdecl GetRefAPI_Hook(int32_t nVersion, uint8_t* pImport)
 {
-    if (nVersion != RefImport::nVersion)
-        LogWarn("Engine: GetRefAPI version {:X}, expected {:X}", nVersion, RefImport::nVersion);
-    else if (!FindVar)
+    if (nVersion == RefImport::nVersion && !FindVar)
         HookDvarFunctions(pImport);
 
     auto* pExport = pGetRefAPIHook->ccall<void*>(nVersion, pImport);
@@ -218,7 +211,7 @@ static void* __cdecl GetRefAPI_Hook(int32_t nVersion, uint8_t* pImport)
             watch.fn(pDvar);
     }
 
-    COD2Fix::onRendererLoadEvent().executeAll();
+    OverlordFix::onRendererLoadEvent().executeAll();
     return pExport;
 }
 
@@ -229,9 +222,6 @@ static void HookRenderer()
 
     if (pGetRefAPI)
         pGetRefAPIHook = new SafetyHookInline(safetyhook::create_inline(pGetRefAPI, GetRefAPI_Hook));
-
-    LogInfo("Engine: renderer at {} GetRefAPI hook {}", static_cast<void*>(hRenderer),
-        pGetRefAPIHook && pGetRefAPIHook->enabled());
 }
 
 class Engine
@@ -239,7 +229,7 @@ class Engine
 public:
     Engine()
     {
-        COD2Fix::onInitEvent() += []()
+        OverlordFix::onInitEvent() += []()
         {
             CallbackHandler::RegisterCallback(L"gfx_d3d_x86_s.dll", HookRenderer);
         };

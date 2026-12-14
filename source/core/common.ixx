@@ -5,7 +5,7 @@ module;
 
 export module common;
 
-export class COD2Fix
+export class OverlordFix
 {
 public:
     class Event
@@ -35,13 +35,17 @@ public:
     static Event& onShutdownEvent() { static Event e; return e; }
     // gfx_d3d_x86_s.dll handed its import table over; engine functions are callable from here on.
     static Event& onRendererLoadEvent() { static Event e; return e; }
+    // Last thing before each Present, on the thread that renders.
+    static Event& onPresentEvent() { static Event e; return e; }
+    // Ahead of IDirect3DDevice9::Reset, when default pool resources have to go.
+    static Event& onDeviceResetEvent() { static Event e; return e; }
 };
 
 // Applies a setting now and again on every ini re-read.
 export inline void ApplyAndWatch(std::function<void()> fn)
 {
     fn();
-    COD2Fix::onIniFileChange() += std::function<void()>(std::move(fn));
+    OverlordFix::onIniFileChange() += std::function<void()>(std::move(fn));
 }
 
 export template<class T = std::filesystem::path>
@@ -96,7 +100,7 @@ T GetThisModulePath()
 {
     HMODULE hm = NULL;
     constexpr DWORD nFlags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-    GetModuleHandleExW(nFlags, (LPCWSTR)&COD2Fix::onInitEvent, &hm);
+    GetModuleHandleExW(nFlags, (LPCWSTR)&OverlordFix::onInitEvent, &hm);
     T r = GetModulePath<T>(hm);
     if constexpr (std::is_same_v<T, std::filesystem::path>)
         return r.parent_path();

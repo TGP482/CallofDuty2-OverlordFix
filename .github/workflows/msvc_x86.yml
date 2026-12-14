@@ -53,7 +53,7 @@ jobs:
 
     - name: Build
       run: |
-        msbuild -m build/COD2Fix.slnx /property:Configuration=Release /property:Platform=Win32
+        msbuild -m build/COD2OverlordFix.slnx /property:Configuration=Release /property:Platform=Win32
 
     - name: Download Ultimate ASI Loader x86
       uses: robinraju/release-downloader@v1.13
@@ -76,7 +76,7 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         archive: false
-        path: COD2Fix.zip
+        path: COD2OverlordFix.zip
 
     - name: Upload Release
       if: |
@@ -87,7 +87,7 @@ jobs:
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         allowUpdates: false
-        name: COD2Fix V${{ steps.release.outputs.number }}
+        name: COD2OverlordFix V${{ steps.release.outputs.number }}
         bodyFile: "release.md"
         tag: V${{ steps.release.outputs.number }}
-        artifacts: COD2Fix.zip
+        artifacts: COD2OverlordFix.zip

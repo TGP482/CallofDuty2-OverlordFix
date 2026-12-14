@@ -16,15 +16,15 @@ export module updatecheck;
 
 import common;
 
-static constexpr auto szTitle = L"COD2Fix";
+static constexpr auto szTitle = L"COD2OverlordFix";
 
 // Same address rsc_UpdateUrl puts in the version resource.
-static constexpr auto szUpdateUrl = L"https://github.com/TGP482/CallofDuty2.Fix";
+static constexpr auto szUpdateUrl = L"https://github.com/TGP482/CallofDuty2-OverlordFix";
 static constexpr auto szApiHost = L"api.github.com";
-static constexpr auto szApiPath = L"/repos/TGP482/CallofDuty2.Fix/releases/latest";
+static constexpr auto szApiPath = L"/repos/TGP482/CallofDuty2-OverlordFix/releases/latest";
 
 // Answers live beside the asi, not in the ini.
-static constexpr auto szCacheName = L"COD2Fix.update";
+static constexpr auto szCacheName = L"COD2OverlordFix.update";
 static constexpr auto nCacheTTLSeconds = 24 * 60 * 60;
 
 // RT_MANIFEST id in Versioninfo.rc. 2 not 1: activated by this asi for itself, not by the host.
@@ -166,7 +166,7 @@ static void ReadBody(HINTERNET hRequest, std::string& response)
 static std::string FetchLatestRelease()
 {
     std::string response;
-    const auto userAgent = std::wstring(L"COD2Fix/") + Widen(szInstalledVersion);
+    const auto userAgent = std::wstring(L"COD2OverlordFix/") + Widen(szInstalledVersion);
 
     auto hSession = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS, 0);
@@ -330,7 +330,7 @@ static bool AskAboutUpdate(const UpdatePrompt& prompt, bool& bSilence)
 static void ShowUpdateMessage(const std::string& installed, const std::string& latest, bool& bSilence)
 {
     UpdatePrompt prompt;
-    prompt.instruction = L"A new version of COD2Fix is available.";
+    prompt.instruction = L"A new version of COD2OverlordFix is available.";
     prompt.content = std::wstring(L"Installed: ") + FormatVersion(installed) + L"\n"
         + L"Latest: " + FormatVersion(latest) + L"\n\n"
         + L"Releases are published on GitHub at\n" + szUpdateUrl + L"\n\n"
@@ -396,7 +396,7 @@ class UpdateCheck
 public:
     UpdateCheck()
     {
-        COD2Fix::onStartupPromptEvent().add([]()
+        OverlordFix::onStartupPromptEvent().add([]()
         {
             CheckForUpdates();
         }, nStartupPromptPriority);
