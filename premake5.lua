@@ -100,6 +100,7 @@ workspace "COD2OverlordFix"
    includedirs { "external/injector/zydis" }
    includedirs { "external/inireader" }
    includedirs { "external/imgui" }
+   includedirs { "external/smaa" }
    files { "external/hooking/Hooking.Patterns.h", "external/hooking/Hooking.Patterns.cpp" }
    -- Globbing the submodules silently drops safetyhook and zydis, so list them.
    files { "external/injector/safetyhook/include/safetyhook.hpp" }

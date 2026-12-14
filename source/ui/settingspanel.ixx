@@ -91,6 +91,7 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "CONSOLE HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
         { "GRAPHICS" },
         { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } }, true },
+        { nullptr, "SMAA", "Graphics/SMAA", PREF_SMAA, 0, OffOn },
         { nullptr, "ANISOTROPIC FILTERING", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
             { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" }, { 16, "16X" } } },
         { nullptr, "CONSOLE GAMMA", "Graphics/ConsoleGamma", PREF_CONSOLEGAMMA, 0,

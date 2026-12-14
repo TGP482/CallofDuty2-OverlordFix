@@ -27,6 +27,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 
 ### Graphics
 - **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x. Changes are applied with the Apply button.
+- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Console Gamma** - Uses the Xbox 360 gamma curve, either the Call of Duty (2003) one from Pavlov Fix or the darker Call of Duty 2 one, with the brightness slider working in every display mode.
 - **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.

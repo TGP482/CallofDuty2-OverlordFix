@@ -11,6 +11,7 @@ import device;
 import engine;
 import logging;
 import settings;
+import smaa;
 
 // vidConfig reports the internal size, so every target, the viewport and the 2D layer follow it, and the
 // frame buffer becomes a render target of that size in place of the back buffer. Present scales it out
@@ -314,6 +315,7 @@ static void Resolve(IDirect3DDevice9* pDevice)
         return SafeRelease(pBackBuffer);
     }
 
+    ApplySmaa(pDevice, Frame.pSurface);
     pStateBlock->Capture();
 
     IDirect3DSurface9* pOldTarget = nullptr;
