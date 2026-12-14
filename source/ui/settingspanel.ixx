@@ -87,6 +87,7 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "SCALING FILTER", "Display/ScalingFilter", PREF_SCALINGFILTER, 1,
             { { 0, "POINT" }, { 1, "BILINEAR" } } },
         { nullptr, "MAX FRAME RATE", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
+        { nullptr, "FPS COUNTER", "Display/FPSCounter", PREF_FPSCOUNTER, 0, OffOn },
         { nullptr, "CONSOLE HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
         { "GRAPHICS" },
         { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } }, true },

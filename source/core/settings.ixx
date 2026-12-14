@@ -22,6 +22,7 @@ export enum Pref
     PREF_INTERNALRESOLUTIONY,
     PREF_SCALINGFILTER,
     PREF_MAXFRAMERATE,
+    PREF_FPSCOUNTER,
     PREF_CONSOLEHUD,
     PREF_FIELDOFVIEW,
     PREF_STICKLAYOUT,
@@ -75,6 +76,7 @@ public:
         mPrefs[PREF_INTERNALRESOLUTIONY] = SizeOrOff(ini.ReadInteger("Display", "InternalResolutionY", 0), 240);
         mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
+        mPrefs[PREF_FPSCOUNTER] = std::clamp(ini.ReadInteger("Display", "FPSCounter", 0), 0, 1);
         mPrefs[PREF_CONSOLEHUD] = std::clamp(ini.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 80.0f), 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
