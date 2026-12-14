@@ -1,0 +1,133 @@
+module;
+
+#include <common.hxx>
+#include <FileWatch.hpp>
+#include <variant>
+#include <fstream>
+
+export module settings;
+
+import common;
+import logging;
+
+export enum Pref
+{
+    PREF_SKIPINTRO,
+
+    COUNT,
+};
+
+export class CSettings
+{
+private:
+    using PrefValue = std::variant<int32_t, float>;
+
+    static inline std::array<PrefValue, static_cast<size_t>(Pref::COUNT)> mPrefs;
+
+    static void OnIniChanged(const std::string&, const filewatch::Event change_type)
+    {
+        if (change_type != filewatch::Event::modified)
+            return;
+
+        ReadIniSettings();
+        COD2Fix::onIniFileChange().executeAll();
+    }
+
+public:
+    static inline void ReadIniSettings()
+    {
+        CIniReader ini("");
+        mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
+
+        static std::once_flag flag;
+        std::call_once(flag, [&]()
+        {
+            if (std::filesystem::exists(ini.GetIniPath()))
+            {
+                static filewatch::FileWatch<std::string> watch(ini.GetIniPath().string(), OnIniChanged);
+            }
+        });
+    }
+
+public:
+    int32_t GetInt(Pref name) { return std::get<int32_t>(mPrefs[name]); }
+    float GetFloat(Pref name) { return std::get<float>(mPrefs[name]); }
+    float GetNumber(Pref name)
+    {
+        return std::holds_alternative<float>(mPrefs[name]) ? GetFloat(name) : static_cast<float>(GetInt(name));
+    }
+} COD2FixSettings;
+
+// Reads a setting into a variable now and on every ini re-read; T covers atomics too.
+export template<class T>
+void BindBool(T& target, Pref pref)
+{
+    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetInt(pref) != 0; });
+}
+
+export template<class T>
+void BindInt(T& target, Pref pref)
+{
+    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetInt(pref); });
+}
+
+export template<class T>
+void BindFloat(T& target, Pref pref)
+{
+    ApplyAndWatch([&target, pref]() { target = COD2FixSettings.GetFloat(pref); });
+}
+
+// Only the number is swapped, so the line keeps its comment.
+static std::string WithValue(const std::string& line, size_t nEquals, const std::string& value)
+{
+    const auto nComment = line.find("//", nEquals);
+    auto head = line.substr(0, nEquals + 1) + " " + value;
+
+    if (nComment != std::string::npos)
+    {
+        head.resize((std::max)(head.size() + 1, nComment), ' ');
+        head += line.substr(nComment);
+    }
+
+    return head;
+}
+
+// Keys are "Section/Key". Applied ahead of the file watcher, so a vid_restart right after already sees them.
+export void SaveIniValues(const std::map<std::string, std::string>& changes)
+{
+    const auto path = CIniReader("").GetIniPath();
+    std::ifstream in(path);
+    if (!in)
+        return LogWarn("Settings: {} could not be read", path.string());
+
+    std::vector<std::string> aLines;
+    std::string line, section;
+
+    while (std::getline(in, line))
+    {
+        const auto nEquals = line.find('=');
+
+        if (line.starts_with('['))
+            section = line.substr(1, line.find(']') - 1);
+        else if (nEquals != std::string::npos)
+        {
+            auto key = line.substr(0, nEquals);
+            key.erase(key.find_last_not_of(" \t") + 1);
+
+            if (const auto it = changes.find(section + "/" + key); it != changes.end())
+                line = WithValue(line, nEquals, it->second);
+        }
+
+        aLines.push_back(line);
+    }
+
+    in.close();
+
+    std::ofstream out(path, std::ios::trunc);
+    for (const auto& l : aLines)
+        out << l << '\n';
+    out.close();
+
+    COD2FixSettings.ReadIniSettings();
+    COD2Fix::onIniFileChange().executeAll();
+}
