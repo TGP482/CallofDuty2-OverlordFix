@@ -158,17 +158,17 @@ export bool IsUALPresent()
 export class CallbackHandler
 {
 public:
+    // Runs now if the dll is loaded, and on every later load: vid_restart unloads the renderer and loads it again.
     static inline void RegisterCallback(std::wstring_view module_name, std::function<void()>&& fn)
     {
         if (module_name.empty() || GetModuleHandleW(module_name.data()) != NULL)
-        {
             fn();
-        }
-        else
-        {
-            RegisterDllNotification();
-            GetOnModuleLoadCallbackList().emplace(module_name, std::forward<std::function<void()>>(fn));
-        }
+
+        if (module_name.empty())
+            return;
+
+        RegisterDllNotification();
+        GetOnModuleLoadCallbackList().emplace(module_name, std::move(fn));
     }
 
 private:

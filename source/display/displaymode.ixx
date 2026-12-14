@@ -65,11 +65,6 @@ static void CreateWindow_Hook(SafetyHookContext& ctx)
 
 static void HookWindow()
 {
-    static HMODULE hHooked = nullptr;
-    if (hHooked == hRenderer)
-        return;
-
-    hHooked = hRenderer;
     auto pattern = hook::module_pattern(hRenderer, szCreateWindowPattern);
     if (pattern.empty())
         return;
