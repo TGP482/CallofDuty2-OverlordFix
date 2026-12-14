@@ -344,6 +344,8 @@ data/update/platform/textures/*.wtd
 !data/bin/
 !data/bin/**
 data/ddraw.dll
+data/dsound.dll
+data/dsoal-aldrv.dll
 data/plugins/*.asi
 source/resources/VersionDefs.h
 

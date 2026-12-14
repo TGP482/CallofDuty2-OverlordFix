@@ -30,6 +30,9 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view, which the game otherwise locks at 80, range: 1 - 160.
 
+### Audio
+- **EAX** - Restores the Creative Labs EAX sound providers in the sound options through DSOAL.
+
 ### Input
 - **Raw Mouse Input** - Aiming reads the mouse directly.
 
