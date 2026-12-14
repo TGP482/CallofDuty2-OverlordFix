@@ -14,6 +14,7 @@ export enum Pref
 {
     PREF_SKIPINTRO,
     PREF_DISPLAYMODE,
+    PREF_MAXFRAMERATE,
 
     COUNT,
 };
@@ -40,6 +41,7 @@ public:
         CIniReader ini("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
+        mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()
