@@ -26,6 +26,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **FPS Counter** - Shows a frame rate counter in the top left corner.
 - **Ultrawide** - Ultrawide support added.
 - **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, larger compass and text.
+- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
 - **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x.

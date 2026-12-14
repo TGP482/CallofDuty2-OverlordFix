@@ -1,15 +1,20 @@
 module;
 
 #include <common.hxx>
+#include <atomic>
 
 export module damageindicator;
 
 import common;
 import logging;
+import settings;
 
 // CG_DrawDamageDirectionIndicators moves the arrow's centre to the screen but hands the quad over in
 // 640x480 units, so the arrow keeps its 480 line size at every resolution. The quad gets the same
 // scales the centre does, as the compass draw does for its own rotated pics.
+
+// CG_DrawDamageDirectionIndicators from its start.
+static constexpr auto szDrawIndicatorsPattern = "A1 ? ? ? ? 83 EC 3C 85 C0 0F 84 ? ? ? ? 56 57 8D 74 24 0C E8";
 
 // The screen scales loaded for the centre: x at +2, y at +0x1E.
 static constexpr auto szScalesPattern = "D9 05 ? ? ? ? D8 CA D8 05 ? ? ? ? D8 05 ? ? ? ? D9 5C 24 10 8B 5C 24 10 D9 05";
@@ -41,6 +46,14 @@ static void DrawPic_Hook(SafetyHookContext& ctx)
 }
 
 static SafetyHookMid DrawPicHook{};
+static SafetyHookInline DrawIndicatorsHook{};
+static std::atomic<bool> bHitIndicator = true;
+
+static void __cdecl DrawIndicators_Hook()
+{
+    if (bHitIndicator)
+        DrawIndicatorsHook.ccall<void>();
+}
 
 class DamageIndicator
 {
@@ -49,14 +62,18 @@ public:
     {
         OverlordFix::onInitEvent() += []()
         {
+            BindBool(bHitIndicator, PREF_HITINDICATOR);
+
+            auto drawIndicators = hook::pattern(szDrawIndicatorsPattern);
             auto scales = hook::pattern(szScalesPattern);
             auto drawPic = hook::pattern(szDrawPicPattern);
-            if (scales.empty() || drawPic.empty())
+            if (drawIndicators.empty() || scales.empty() || drawPic.empty())
                 return LogWarn("DamageIndicator: CG_DrawDamageDirectionIndicators not found");
 
             pScaleX = *scales.get_first<const float*>(nScaleXOperand);
             pScaleY = *scales.get_first<const float*>(nScaleYOperand);
             DrawPicHook = safetyhook::create_mid(drawPic.get_first(nDrawPicCall), DrawPic_Hook);
+            DrawIndicatorsHook = safetyhook::create_inline(drawIndicators.get_first(), DrawIndicators_Hook);
         };
     }
 } DamageIndicator;
