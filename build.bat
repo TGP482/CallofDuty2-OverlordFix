@@ -60,18 +60,9 @@ echo   %MOD_TITLE% built.
 echo   bin\%MOD_NAME%.asi
 if not exist "%GAMEDIR%\CoD2SP_s.exe" (
     echo   Game not found, copy it to plugins in the game folder or set COD2DIR.
-    echo.
-    goto :done
+    exit /b 0
 )
 echo   copied to %GAMEDIR%\plugins
-echo.
-if defined CI exit /b 0
-choice /c YN /n /m "  Play now? [Y/N] "
-if not errorlevel 2 (start "" /d "%GAMEDIR%" "%GAMEDIR%\CoD2SP_s.exe") else (pause)
-exit /b 0
-
-:done
-if not defined CI pause
 exit /b 0
 
 :fail

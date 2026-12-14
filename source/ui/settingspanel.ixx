@@ -30,6 +30,7 @@ struct PanelRow
     Pref pref;
     float fDefault;
     std::vector<Option> options;
+    bool bRestart = false;
 };
 
 static std::vector<Option> Numbers(std::initializer_list<float> values)
@@ -51,28 +52,29 @@ static std::vector<Option> Range(float fFirst, float fLast, float fStep)
 static std::vector<Option> FrameRates()
 {
     auto options = Numbers({ 30, 60, 75, 90, 100, 120, 144, 165, 240, 360 });
-    options.insert(options.begin(), { { 0, "Unlocked" }, { 1, "Refresh Rate" } });
+    options.insert(options.begin(), { { 0, "UNLOCKED" }, { 1, "REFRESH RATE" } });
     return options;
 }
 
-static const std::vector<Option> OffOn{ { 0, "Off" }, { 1, "On" } };
+static const std::vector<Option> OffOn{ { 0, "OFF" }, { 1, "ON" } };
 
 // Same names, ranges and defaults as the ini.
 static const std::vector<PanelRow>& Rows()
 {
     static const std::vector<PanelRow> rows
     {
-        { "Display" },
-        { nullptr, "Display Mode", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
-            { { 1, "Fullscreen" }, { 2, "Borderless" }, { 3, "Windowed" } } },
-        { nullptr, "Max Frame Rate", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
-        { "Graphics" },
-        { nullptr, "Anisotropic Filtering", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
-            { { 0, "Off" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" }, { 16, "16x" } } },
-        { "Field of View" },
-        { nullptr, "Field of View", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Range(1, 160, 1) },
-        { "General" },
-        { nullptr, "Skip Intro", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
+        { "DISPLAY" },
+        { nullptr, "DISPLAY MODE", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
+            { { 1, "FULLSCREEN" }, { 2, "BORDERLESS" }, { 3, "WINDOWED" } }, true },
+        { nullptr, "MAX FRAME RATE", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
+        { "GRAPHICS" },
+        { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } }, true },
+        { nullptr, "ANISOTROPIC FILTERING", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
+            { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" }, { 16, "16X" } } },
+        { "FIELD OF VIEW" },
+        { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Range(1, 160, 1) },
+        { "GENERAL" },
+        { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
     };
 
     return rows;
@@ -99,11 +101,16 @@ static std::string ValueText(const PanelRow& row)
     return option.szLabel ? option.szLabel : std::format("{:g}", option.fValue);
 }
 
+// Set by a change the renderer only picks up on vid_restart, until Apply runs it.
+static bool bRestartPending = false;
+
+// Steps wrap round at either end.
 static void StepRow(const PanelRow& row, int nStep)
 {
-    const auto nLast = static_cast<int>(row.options.size()) - 1;
-    const auto nIndex = std::clamp(static_cast<int>(CurrentIndex(row)) + nStep, 0, nLast);
+    const auto nCount = static_cast<int>(row.options.size());
+    const auto nIndex = ((static_cast<int>(CurrentIndex(row)) + nStep) % nCount + nCount) % nCount;
     SaveIniValues({ { row.szKey, std::format("{:g}", row.options[nIndex].fValue) } });
+    bRestartPending |= row.bRestart;
 }
 
 static void RestoreDefaults()
@@ -111,8 +118,11 @@ static void RestoreDefaults()
     std::map<std::string, std::string> changes;
     for (const auto& row : Rows())
     {
-        if (row.szKey)
-            changes[row.szKey] = std::format("{:g}", row.fDefault);
+        if (!row.szKey)
+            continue;
+
+        bRestartPending |= row.bRestart && OverlordFixSettings.GetNumber(row.pref) != row.fDefault;
+        changes[row.szKey] = std::format("{:g}", row.fDefault);
     }
 
     SaveIniValues(changes);
@@ -133,6 +143,7 @@ static constexpr ImVec4 Highlight{ 0.24f, 0.26f, 0.16f, 1.0f };
 static constexpr ImVec4 Heading{ 0.80f, 0.74f, 0.48f, 1.0f };
 static constexpr ImVec4 Button{ 0.15f, 0.16f, 0.11f, 1.0f };
 static constexpr ImVec4 ButtonHovered{ 0.34f, 0.36f, 0.22f, 1.0f };
+static constexpr ImVec4 Dim{ 0.62f, 0.60f, 0.52f, 1.0f };
 static constexpr ImVec4 Line{ 0.80f, 0.74f, 0.48f, 0.35f };
 
 static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
@@ -176,9 +187,38 @@ static bool IsInputMessage(UINT nMessage)
     return bKey || bMouse || nMessage == WM_INPUT;
 }
 
+// Cbuf_AddText, text in EAX. Not thread safe, so it only runs from the window procedure on the main thread.
+static constexpr auto szAddTextPattern = "53 56 57 8B F0 8D 50 01 8A 08 40 84 C9 75 F9 2B C2 8B 15 ? ? ? ? 8B 5A 08 8B 7A 04";
+static void* pAddText = nullptr;
+static constexpr UINT nRestartMessage = WM_APP + 0x0D2;
+
+static void AddCommand(const char* szText)
+{
+    auto* pFunction = pAddText;
+    __asm
+    {
+        mov eax, szText
+        call pFunction
+    }
+}
+
+static void ApplyRestart()
+{
+    if (pAddText)
+        PostMessageA(GameWindow(), nRestartMessage, 0, 0);
+
+    bRestartPending = false;
+}
+
 // F10 on its own would open the window menu and stall the game.
 static LRESULT CALLBACK PanelWndProc(HWND hWnd, UINT nMessage, WPARAM wParam, LPARAM lParam)
 {
+    if (nMessage == nRestartMessage)
+    {
+        AddCommand("vid_restart\n");
+        return 0;
+    }
+
     const auto bSystemF10 = (nMessage == WM_SYSKEYDOWN || nMessage == WM_SYSKEYUP) && wParam == VK_F10;
     if (bSystemF10 || (bBlockInput && IsInputMessage(nMessage)))
         return 0;
@@ -209,11 +249,15 @@ static void __cdecl MouseMove_Hook()
         MouseMoveHook.ccall();
 }
 
-static void HookMouseMove()
+static void HookGameCode()
 {
     auto pattern = hook::pattern(szMouseMovePattern);
     if (!pattern.empty())
         MouseMoveHook = safetyhook::create_inline(pattern.get_first(), MouseMove_Hook);
+
+    auto addText = hook::pattern(szAddTextPattern);
+    if (!addText.empty())
+        pAddText = addText.get_first();
 }
 
 static void EnsureContext()
@@ -411,14 +455,16 @@ static void DrawTitle()
     ImGui::TextUnformatted(szTitle);
 }
 
-// Back and Defaults on the right.
+// A hint line, then Back, Defaults and Apply on the right.
 static void DrawFooter(float fEm)
 {
     ImGui::Separator();
-    ImGui::Dummy(ImVec2(0, fEm * 0.2f));
+    ImGui::PushStyleColor(ImGuiCol_Text, Dim);
+    ImGui::TextUnformatted(bRestartPending ? "Apply restarts the renderer to use the changed settings" : "");
+    ImGui::PopStyleColor();
 
     const auto fButtonW = fEm * 8;
-    const auto fPad = ImGui::GetContentRegionAvail().x - fButtonW * 2 - ImGui::GetStyle().ItemSpacing.x;
+    const auto fPad = ImGui::GetContentRegionAvail().x - fButtonW * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(fPad, 0.0f));
 
     if (ImGui::Button("Back", ImVec2(fButtonW, 0)))
@@ -427,6 +473,12 @@ static void DrawFooter(float fEm)
     ImGui::SameLine();
     if (ImGui::Button("Defaults", ImVec2(fButtonW, 0)))
         RestoreDefaults();
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!bRestartPending);
+    if (ImGui::Button("Apply", ImVec2(fButtonW, 0)))
+        ApplyRestart();
+    ImGui::EndDisabled();
 }
 
 static void DrawPanel()
@@ -549,7 +601,7 @@ public:
     {
         OverlordFix::onInitEvent() += []()
         {
-            HookMouseMove();
+            HookGameCode();
         };
 
         OverlordFix::onPresentEvent() += []()

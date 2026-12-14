@@ -14,6 +14,7 @@ export enum Pref
 {
     PREF_SKIPINTRO,
     PREF_ANISOTROPICFILTERING,
+    PREF_MSAA,
     PREF_DISPLAYMODE,
     PREF_MAXFRAMERATE,
     PREF_FIELDOFVIEW,
@@ -42,6 +43,7 @@ public:
     {
         CIniReader ini("");
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
+        mPrefs[PREF_MSAA] = std::clamp(ini.ReadInteger("Graphics", "MSAA", 0), 0, 8);
         mPrefs[PREF_ANISOTROPICFILTERING] = std::clamp(ini.ReadInteger("Graphics", "AnisotropicFiltering", 16), 0, 16);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);

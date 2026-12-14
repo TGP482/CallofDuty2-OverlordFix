@@ -134,6 +134,7 @@ workspace "COD2OverlordFix"
       "if /I \"!OFSRC!\"==\"!OFDST!\" goto :OFDONE",
       -- The running game locks the asi, fail loudly instead of keeping the old one.
       "copy /y \"!OFSRC!\" \"!OFDST!\" >nul || (echo COD2OverlordFix: could not replace \"!OFDST!\", close the game and build again & endlocal & exit /b 1)",
+      "copy /y \"$(ProjectDir)..\\data\\plugins\\*.ini\" \"!OFDIR!\\\" >nul",
       ":OFDONE",
       "endlocal",
       "exit /b 0" }
