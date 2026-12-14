@@ -19,7 +19,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Display Mode** - Allows you to change between Fullscreen, Borderless and Windowed modes.
 - **Max Frame Rate** - Caps the game's frame rate using the built-in engine limiter, either at your monitor's refresh rate automatically or at a value you pick.
 - **Resolution** - Defaults to your desktop resolution and refresh rate on first launch, instead of 640x480.
-- **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, a bigger compass, a smaller stance icon, hints placed higher, bigger subtitles and bigger game messages such as "Game Saved". Changes apply from the next level load.
+- **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, a bigger compass.
 
 ### Graphics
 - **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x. Changes are applied with the Apply button.

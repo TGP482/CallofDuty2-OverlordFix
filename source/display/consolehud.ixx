@@ -177,6 +177,10 @@ static void* pHudContext = nullptr;
 static FindMenu_t FindMenu = nullptr;
 static void* pUpdatePosition = nullptr;
 
+// The places each menu came with from hud.menu on this map, so turning the setting off puts them back.
+static std::array<std::array<float, 2>, std::size(aMenuPlaces)> aStockMenuPlaces{};
+static std::array<std::array<float, 4>, std::size(aItemPlaces)> aStockItemPlaces{};
+
 static void UpdatePosition(uint8_t* pMenu)
 {
     auto* pFunction = pUpdatePosition;
@@ -204,21 +208,47 @@ static uint8_t* FindItem(uint8_t* pMenu, const char* szItem)
     return nullptr;
 }
 
-// The item rects follow from these when Menu_UpdatePosition runs.
-static void PlaceMenus()
+static uint8_t* FindPlacedItem(const ItemPlace& place)
 {
-    for (const auto& place : aMenuPlaces)
+    auto* pMenu = FindMenu(pHudContext, place.szMenu);
+    return pMenu ? FindItem(pMenu, place.szItem) : nullptr;
+}
+
+static void SaveStockPlaces()
+{
+    for (size_t i = 0; i < std::size(aMenuPlaces); i++)
     {
-        if (auto* pMenu = FindMenu(pHudContext, place.szMenu))
-            std::memcpy(pMenu + nWindowRect, place.aPosition, sizeof(place.aPosition));
+        if (auto* pMenu = FindMenu(pHudContext, aMenuPlaces[i].szMenu))
+            std::memcpy(aStockMenuPlaces[i].data(), pMenu + nWindowRect, sizeof(aStockMenuPlaces[i]));
     }
 
-    for (const auto& place : aItemPlaces)
+    for (size_t i = 0; i < std::size(aItemPlaces); i++)
     {
-        auto* pMenu = FindMenu(pHudContext, place.szMenu);
-        auto* pItem = pMenu ? FindItem(pMenu, place.szItem) : nullptr;
-        if (pItem)
-            std::memcpy(pItem + nWindowRectClient, place.aRect, sizeof(place.aRect));
+        if (auto* pItem = FindPlacedItem(aItemPlaces[i]))
+            std::memcpy(aStockItemPlaces[i].data(), pItem + nWindowRectClient, sizeof(aStockItemPlaces[i]));
+    }
+}
+
+// What the menus of this map are placed for.
+static bool bConsolePlaced = false;
+
+// The item rects follow from these when Menu_UpdatePosition runs.
+static void PlaceMenus(bool bConsole)
+{
+    bConsolePlaced = bConsole;
+
+    for (size_t i = 0; i < std::size(aMenuPlaces); i++)
+    {
+        const auto* pPosition = bConsole ? aMenuPlaces[i].aPosition : aStockMenuPlaces[i].data();
+        if (auto* pMenu = FindMenu(pHudContext, aMenuPlaces[i].szMenu))
+            std::memcpy(pMenu + nWindowRect, pPosition, sizeof(aMenuPlaces[i].aPosition));
+    }
+
+    for (size_t i = 0; i < std::size(aItemPlaces); i++)
+    {
+        const auto* pRect = bConsole ? aItemPlaces[i].aRect : aStockItemPlaces[i].data();
+        if (auto* pItem = FindPlacedItem(aItemPlaces[i]))
+            std::memcpy(pItem + nWindowRectClient, pRect, sizeof(aItemPlaces[i].aRect));
     }
 
     for (const auto* szMenu : { "Compass", "stance", "Cursorhints", "Health" })
@@ -228,20 +258,44 @@ static void PlaceMenus()
     }
 }
 
-// The menus come fresh from the PC's hud.menu on every map load, so a change applies from the next one.
+static bool IsConsoleHud()
+{
+    return OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
+}
+
+// The menus come fresh from the PC's hud.menu on every map load.
 static void AfterHudLoad(SafetyHookContext&)
 {
-    if (OverlordFixSettings.GetInt(PREF_CONSOLEHUD))
-        PlaceMenus();
+    SaveStockPlaces();
+    bConsolePlaced = false;
+    if (IsConsoleHud())
+        PlaceMenus(true);
+}
+
+// SCR_DrawScreenField: the main thread every frame, and the client state it is about to read.
+static constexpr auto szDrawScreenPattern = "55 8B EC 83 E4 F8 A1 ? ? ? ? 85 C0 74 0A A1 ? ? ? ? 83 F8 05 75 18";
+static constexpr ptrdiff_t nClientStateOperand = 16;
+static constexpr int32_t nStateActive = 4;
+
+static int32_t* pClientState = nullptr;
+
+// A change made in a level moves the menus there; outside one, the next map load places them.
+static void DrawScreen_Hook(SafetyHookContext&)
+{
+    const auto bConsole = IsConsoleHud();
+    if (*pClientState == nStateActive && bConsole != bConsolePlaced)
+        PlaceMenus(bConsole);
 }
 
 static SafetyHookMid HudLoadHook{};
+static SafetyHookMid DrawScreenHook{};
 
 static void HookHudLoad()
 {
     auto hudLoad = hook::pattern(szHudLoadPattern);
     auto updatePosition = hook::pattern(szUpdatePositionPattern);
-    if (hudLoad.empty() || updatePosition.empty())
+    auto drawScreen = hook::pattern(szDrawScreenPattern);
+    if (hudLoad.empty() || updatePosition.empty() || drawScreen.empty())
         return LogWarn("ConsoleHud: hud menu load not found, layout stays the PC one");
 
     auto* pFindCall = hudLoad.get_first<uint8_t>(nFindMenuCall);
@@ -249,6 +303,9 @@ static void HookHudLoad()
     FindMenu = reinterpret_cast<FindMenu_t>(pFindCall + 5 + *reinterpret_cast<int32_t*>(pFindCall + 1));
     pUpdatePosition = updatePosition.get_first();
     HudLoadHook = safetyhook::create_mid(hudLoad.get_first(nAfterLoad), AfterHudLoad);
+
+    pClientState = *drawScreen.get_first<int32_t*>(nClientStateOperand);
+    DrawScreenHook = safetyhook::create_mid(drawScreen.get_first(), DrawScreen_Hook);
 }
 
 class ConsoleHud
