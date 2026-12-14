@@ -36,16 +36,16 @@ float4 GammaPS(float2 uv : TEXCOORD0) : COLOR0
 )";
 
 // r_gamma registers at 1.25 on the 360 (0x82389DD8) and 1.0 here, so the PC default lands on the 360's.
-// The Call of Duty (2003) choice is the Pavlov Fix curve: the same display curve on r_gamma as the PC sets it.
+// The Call of Duty Classic choice is the Pavlov Fix curve: the same display curve on r_gamma as the PC sets it.
 enum Curve
 {
     CURVE_OFF,
-    CURVE_COD1,
     CURVE_COD2,
+    CURVE_CLASSIC,
 };
 
-static constexpr float fCod1GammaScale = 1.0f;
 static constexpr float fCod2GammaScale = 1.25f;
+static constexpr float fClassicGammaScale = 1.0f;
 
 static constexpr size_t nSetGammaRampSlot = 21;
 
@@ -200,7 +200,7 @@ static float RampExponent()
 {
     const auto* pGamma = FindDvar("r_gamma");
     const auto fGamma = pGamma ? pGamma->fValue : 1.0f;
-    const auto fScale = nCurve == CURVE_COD1 ? fCod1GammaScale : fCod2GammaScale;
+    const auto fScale = nCurve == CURVE_CLASSIC ? fClassicGammaScale : fCod2GammaScale;
     return 1.0f / (fGamma * fScale);
 }
 

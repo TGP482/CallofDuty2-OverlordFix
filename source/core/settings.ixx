@@ -20,6 +20,7 @@ export enum Pref
     PREF_CONSOLEGAMMA,
     PREF_SSAO,
     PREF_DRAWDISTANCE,
+    PREF_OBJECTIVEGLOW,
     PREF_DISPLAYMODE,
     PREF_INTERNALRESOLUTIONX,
     PREF_INTERNALRESOLUTIONY,
@@ -79,6 +80,7 @@ public:
         mPrefs[PREF_CONSOLEGAMMA] = std::clamp(ini.ReadInteger("Graphics", "ConsoleGamma", 0), 0, 2);
         mPrefs[PREF_SSAO] = std::clamp(ini.ReadInteger("Graphics", "SSAO", 0), 0, 1);
         mPrefs[PREF_DRAWDISTANCE] = std::clamp(ini.ReadInteger("Graphics", "DrawDistance", 1), 1, 8);
+        mPrefs[PREF_OBJECTIVEGLOW] = std::clamp(ini.ReadInteger("Graphics", "ObjectiveGlow", 1), 0, 1);
         mPrefs[PREF_DISPLAYMODE] = std::clamp(ini.ReadInteger("Display", "DisplayMode", 2), 1, 3);
         mPrefs[PREF_INTERNALRESOLUTIONX] = SizeOrOff(ini.ReadInteger("Display", "InternalResolutionX", 0), 320);
         mPrefs[PREF_INTERNALRESOLUTIONY] = SizeOrOff(ini.ReadInteger("Display", "InternalResolutionY", 0), 240);

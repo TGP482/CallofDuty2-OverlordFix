@@ -35,6 +35,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Console Gamma** - Uses the Xbox 360 gamma curve, either the Call of Duty 2 or the darker Call of Duty Classic one.
 - **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
 - **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.
+- **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
