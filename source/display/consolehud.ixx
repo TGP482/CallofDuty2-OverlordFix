@@ -1,0 +1,276 @@
+module;
+
+#include <common.hxx>
+#include <cstring>
+
+export module consolehud;
+
+import common;
+import engine;
+import logging;
+import settings;
+
+// The Xbox 360 HUD values CG_RegisterDvars sets in the xex (0x8244C588) where the PC's differ: a
+// larger compass and bigger subtitles placed further in, with the objective list wrapped to suit.
+// config.cfg saves them, so turning it off puts back the PC value wherever the 360 one is still set.
+struct HudValue
+{
+    const char* szName;
+    float fConsole;
+    float fStock;
+    bool bFloat;
+};
+
+static constexpr HudValue aHudValues[] =
+{
+    { "cg_hudCompassSize",                  1.365f, 1.0f,   true  },
+    { "cg_subtitleWidthStandard",           47.0f,  80.0f,  false },
+    { "cg_subtitleWidthWidescreen",         72.0f,  80.0f,  false },
+    { "cg_subtitlePosX",                    138.0f, 120.0f, false },
+    { "cg_subtitlePosY",                    370.0f, 400.0f, false },
+    { "cg_subtitleCharHeight",              16.0f,  12.0f,  false },
+    { "cg_objectiveListWrapCountStandard",  325.0f, 600.0f, false },
+};
+
+static float Read(const Dvar* pDvar, const HudValue& value)
+{
+    return value.bFloat ? pDvar->fValue : static_cast<float>(pDvar->nValue);
+}
+
+static void Write(Dvar* pDvar, const HudValue& value, float fValue)
+{
+    if (value.bFloat)
+        pDvar->fValue = fValue;
+    else
+        pDvar->nValue = static_cast<int32_t>(fValue);
+}
+
+// CL_InitRenderer (0x40D210) places the HUD with a safe area of 1, and CL_UpdateScreenPlacement only reads
+// safeArea_horizontal and safeArea_vertical once they are marked modified. The 360 keeps its 0.85 inset.
+static constexpr float fConsoleSafeArea = 0.85f;
+static constexpr float fStockSafeArea = 1.0f;
+
+static void ApplySafeArea(bool bConsole)
+{
+    static bool bApplied = false;
+    if (!bConsole && !bApplied)
+        return;
+
+    for (const auto* szName : { "safeArea_horizontal", "safeArea_vertical" })
+    {
+        if (auto* pDvar = FindDvar(szName))
+        {
+            pDvar->fValue = bConsole ? fConsoleSafeArea : fStockSafeArea;
+            pDvar->bModified = true;
+        }
+    }
+
+    bApplied = bConsole;
+}
+
+// The message window draws push a 12 pixel line where the 360 passes 20: game messages such as
+// "Game Saved", the minicon and the console notify lines. The size byte is read every frame.
+static constexpr const char* aFontSizePatterns[] =
+{
+    "6A 01 6A 07 6A 0C 05 A0 06 00 00",
+    "6A 01 6A 01 6A 0C 51 05 98 14 00 00",
+    "6A 01 6A 01 6A 0C 52 50 8B 44 24 28 E8",
+};
+static constexpr ptrdiff_t nFontSizeOperand = 5;
+static constexpr uint8_t nConsoleFontSize = 20;
+static constexpr uint8_t nStockFontSize = 12;
+
+static uint8_t* aFontSizes[std::size(aFontSizePatterns)] = {};
+
+static void FindFontSizes()
+{
+    for (size_t i = 0; i < std::size(aFontSizePatterns); i++)
+    {
+        auto pattern = hook::pattern(aFontSizePatterns[i]);
+        if (pattern.empty())
+            LogWarn("ConsoleHud: message font size {} not found", i);
+        else
+            aFontSizes[i] = pattern.get_first<uint8_t>(nFontSizeOperand);
+    }
+}
+
+static void ApplyFontSizes(bool bConsole)
+{
+    for (auto* pSize : aFontSizes)
+    {
+        if (pSize)
+            injector::WriteMemory<uint8_t>(pSize, bConsole ? nConsoleFontSize : nStockFontSize, true);
+    }
+}
+
+static void ApplyHud()
+{
+    const auto bConsole = OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
+
+    for (const auto& value : aHudValues)
+    {
+        auto* pDvar = FindDvar(value.szName);
+        if (!pDvar)
+            continue;
+
+        if (bConsole)
+            Write(pDvar, value, value.fConsole);
+        else if (Read(pDvar, value) == value.fConsole)
+            Write(pDvar, value, value.fStock);
+    }
+
+    ApplySafeArea(bConsole);
+    ApplyFontSizes(bConsole);
+}
+
+// The 360's ui/hud.menu, read from its common.ff, where it places things differently from the PC's:
+// the compass further in, a smaller stance icon nearer the corner, the use hint higher, and a
+// taller health bar. The PC values are in the comments.
+struct MenuPlace
+{
+    const char* szMenu;
+    float aPosition[2];
+};
+
+struct ItemPlace
+{
+    const char* szMenu;
+    const char* szItem;
+    float aRect[4];
+};
+
+static constexpr MenuPlace aMenuPlaces[] =
+{
+    { "Compass",     { -40.0f, -120.0f } },  // -20 -140
+    { "stance",      { 75.0f, -50.0f } },    // 90 -70
+    { "Cursorhints", { 0.0f, 60.0f } },      // 0 70
+};
+
+static constexpr ItemPlace aItemPlaces[] =
+{
+    { "stance", "chRect",         { 0.0f, 0.0f, 50.0f, 50.0f } },   // 0 0 60 60
+    { "Health", "healthbarback",  { 13.0f, 0.0f, 130.0f, 18.0f } }, // 13 0 130 12
+    { "Health", "healthbar",      { 14.0f, 1.0f, 128.0f, 16.0f } }, // 14 1 128 10
+    { "Health", "healthbarcross", { 0.0f, 3.0f, 12.0f, 12.0f } },   // 0 0 12 12
+};
+
+// menuDef_t and itemDef_t both open with window_t.
+static constexpr ptrdiff_t nWindowRect = 0x00;
+static constexpr ptrdiff_t nWindowRectClient = 0x60;
+static constexpr ptrdiff_t nWindowName = 0xC0;
+static constexpr ptrdiff_t nMenuItemCount = 0x218;
+static constexpr ptrdiff_t nMenuItems = 0x27C;
+
+// CG_Init loads ui/hud.txt into the cgame UI context, then looks up "Compass" in it.
+static constexpr auto szHudLoadPattern =
+    "68 ? ? ? ? E8 ? ? ? ? 8B D8 BE ? ? ? ? E8 ? ? ? ? 68 ? ? ? ? 56 E8 ? ? ? ? 33 DB 83 C4 10";
+static constexpr ptrdiff_t nContextOperand = 13;
+static constexpr ptrdiff_t nFindMenuCall = 28;
+static constexpr ptrdiff_t nAfterLoad = 33;
+
+// Menu_UpdatePosition, menu in ESI: every item's rect from the menu's rect and its own rectClient.
+static constexpr auto szUpdatePositionPattern = "83 EC 08 85 F6 74 72 8B 06 8B 4E 04 89 04 24 8B 86 D4 00 00 00";
+
+using FindMenu_t = uint8_t*(__cdecl*)(void* pContext, const char* szName);
+
+static void* pHudContext = nullptr;
+static FindMenu_t FindMenu = nullptr;
+static void* pUpdatePosition = nullptr;
+
+static void UpdatePosition(uint8_t* pMenu)
+{
+    auto* pFunction = pUpdatePosition;
+    __asm
+    {
+        push esi
+        mov esi, pMenu
+        call pFunction
+        pop esi
+    }
+}
+
+static uint8_t* FindItem(uint8_t* pMenu, const char* szItem)
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(pMenu + nMenuItemCount);
+    auto** ppItems = *reinterpret_cast<uint8_t***>(pMenu + nMenuItems);
+
+    for (int32_t i = 0; i < nCount; i++)
+    {
+        const auto* szName = *reinterpret_cast<const char**>(ppItems[i] + nWindowName);
+        if (szName && _stricmp(szName, szItem) == 0)
+            return ppItems[i];
+    }
+
+    return nullptr;
+}
+
+// The item rects follow from these when Menu_UpdatePosition runs.
+static void PlaceMenus()
+{
+    for (const auto& place : aMenuPlaces)
+    {
+        if (auto* pMenu = FindMenu(pHudContext, place.szMenu))
+            std::memcpy(pMenu + nWindowRect, place.aPosition, sizeof(place.aPosition));
+    }
+
+    for (const auto& place : aItemPlaces)
+    {
+        auto* pMenu = FindMenu(pHudContext, place.szMenu);
+        auto* pItem = pMenu ? FindItem(pMenu, place.szItem) : nullptr;
+        if (pItem)
+            std::memcpy(pItem + nWindowRectClient, place.aRect, sizeof(place.aRect));
+    }
+
+    for (const auto* szMenu : { "Compass", "stance", "Cursorhints", "Health" })
+    {
+        if (auto* pMenu = FindMenu(pHudContext, szMenu))
+            UpdatePosition(pMenu);
+    }
+}
+
+// The menus come fresh from the PC's hud.menu on every map load, so a change applies from the next one.
+static void AfterHudLoad(SafetyHookContext&)
+{
+    if (OverlordFixSettings.GetInt(PREF_CONSOLEHUD))
+        PlaceMenus();
+}
+
+static SafetyHookMid HudLoadHook{};
+
+static void HookHudLoad()
+{
+    auto hudLoad = hook::pattern(szHudLoadPattern);
+    auto updatePosition = hook::pattern(szUpdatePositionPattern);
+    if (hudLoad.empty() || updatePosition.empty())
+        return LogWarn("ConsoleHud: hud menu load not found, layout stays the PC one");
+
+    auto* pFindCall = hudLoad.get_first<uint8_t>(nFindMenuCall);
+    pHudContext = *hudLoad.get_first<void*>(nContextOperand);
+    FindMenu = reinterpret_cast<FindMenu_t>(pFindCall + 5 + *reinterpret_cast<int32_t*>(pFindCall + 1));
+    pUpdatePosition = updatePosition.get_first();
+    HudLoadHook = safetyhook::create_mid(hudLoad.get_first(nAfterLoad), AfterHudLoad);
+}
+
+class ConsoleHud
+{
+public:
+    ConsoleHud()
+    {
+        // CG_RegisterDvars registers this float right after the last of the integers above, on every map load.
+        WatchDvar("cg_shock_screenBlendTime", [](Dvar*)
+        {
+            ApplyHud();
+        });
+
+        OverlordFix::onInitEvent() += []()
+        {
+            HookHudLoad();
+            FindFontSizes();
+        };
+
+        OverlordFix::onIniFileChange() += []()
+        {
+            ApplyHud();
+        };
+    }
+} ConsoleHud;
