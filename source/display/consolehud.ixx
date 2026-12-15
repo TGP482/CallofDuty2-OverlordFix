@@ -363,8 +363,12 @@ static constexpr uint32_t nHintStripWidth = 650;
 static constexpr uint32_t nStockHintStripHeight = 42;
 static constexpr uint32_t nConsoleHintStripHeight = 52;
 
-// Sets a hudelem's font or alignment by name, the hudelem in EDX. The script aligns a hint last, with
-// the place and scale already set.
+// The bomb stopwatch, getstopwatch in the same script: the 360 puts it above its larger compass.
+static constexpr float aStockStopwatch[2] = { 58.0f, 95.0f };
+static constexpr float aConsoleStopwatch[2] = { 68.0f, 35.0f };
+
+// Sets a hudelem's font or alignment by name, the hudelem in EDX. The script aligns both last, with the
+// place and scale already set.
 static constexpr auto szSetHudElemEnumPattern = "8B 44 24 04 81 EC 00 08 00 00 53 55 8B AC 24 14 08 00 00 56 57 "
     "8B 78 04";
 
@@ -374,10 +378,18 @@ static constexpr ptrdiff_t nSetShaderHook = 8;
 
 static void SetHudElemEnum_Hook(SafetyHookContext& ctx)
 {
+    if (!IsConsoleHud())
+        return;
+
     auto* pElem = reinterpret_cast<HudElem*>(ctx.edx);
-    const auto bHint = pElem->fX == fHintX && pElem->fY == fHintY && pElem->fFontScale == fStockHintScale;
-    if (bHint && IsConsoleHud())
+    if (pElem->fX == fHintX && pElem->fY == fHintY && pElem->fFontScale == fStockHintScale)
         pElem->fFontScale = fConsoleHintScale;
+
+    if (pElem->fX == aStockStopwatch[0] && pElem->fY == aStockStopwatch[1])
+    {
+        pElem->fX = aConsoleStopwatch[0];
+        pElem->fY = aConsoleStopwatch[1];
+    }
 }
 
 static void SetShader_Hook(SafetyHookContext& ctx)
@@ -394,7 +406,7 @@ static void HookHints()
     auto setEnum = hook::pattern(szSetHudElemEnumPattern);
     auto setShader = hook::pattern(szSetShaderPattern);
     if (setEnum.empty() || setShader.empty())
-        return LogWarn("ConsoleHud: hudelem setters not found, centred hints stay the PC size");
+        return LogWarn("ConsoleHud: hudelem setters not found, script hints and the stopwatch stay the PC ones");
 
     SetHudElemEnumHook = safetyhook::create_mid(setEnum.get_first(), SetHudElemEnum_Hook);
     SetShaderHook = safetyhook::create_mid(setShader.get_first(nSetShaderHook), SetShader_Hook);
