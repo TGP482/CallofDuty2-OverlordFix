@@ -14,6 +14,7 @@ import aimassist;
 import common;
 import engine;
 import logging;
+import rumble;
 import settings;
 
 // The PC release kept the Xbox 360 commands (+stance, +usereload, +melee_breath, +breath_binoculars)
@@ -37,13 +38,6 @@ static constexpr ptrdiff_t nViewAnglesOperand = 9;
 // SCR_DrawScreenField reads the client state, then the key catchers.
 static constexpr auto szClientStatePattern = "A1 ? ? ? ? 83 F8 05 75 18 6A 00 6A 00 68";
 static constexpr auto szKeyCatchersPattern = "F6 05 ? ? ? ? 08 74 0E 83 3D ? ? ? ? 01 74 05";
-
-// CG_EntityEvent, event id in EAX and the centity in ECX; its debug print indexes the event names.
-static constexpr auto szEntityEventPattern = "83 EC 4C 53 55 56 57 8B F8 85 FF 8B D9 75 25";
-static constexpr auto szEventNamesPattern = "8B 14 BD ? ? ? ? 52 68 ? ? ? ? E8 ? ? ? ? 8A 44 24 1F";
-
-// G_Spawn's load of level.gentities.
-static constexpr auto szEntitiesPattern = "8B 0D ? ? ? ? 8B F0 69 F6 FC 01 00 00 03 F1";
 
 // UI_Refresh after Menu_PaintAll: the display in the push, the menu type in the load, then the cursor draw.
 static constexpr auto szUiRefreshPattern = "68 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 83 C4 04 83 F8 0D 74 43";
@@ -88,12 +82,6 @@ static constexpr int32_t nMenuPregame = 6;
 static constexpr ptrdiff_t nCmdForward = 0x18;
 static constexpr ptrdiff_t nCmdRight = 0x19;
 
-// gentity_t health, from the "give" field table; the player is entity 0.
-static constexpr ptrdiff_t nEntityHealth = 0x13C;
-
-// centity_t entity number, inside its entityState.
-static constexpr ptrdiff_t nCentNumber = 0xA8;
-
 static constexpr int32_t nStateCinematic = 1;
 static constexpr int32_t nStateLoading = 2;
 static constexpr int32_t nStateActive = 4;
@@ -121,7 +109,9 @@ static constexpr uint64_t nMenuRepeatMilliseconds = 210;
 // g_useholdtime as the xex registers it: a tap of X reloads, a hold picks up. The PC registers 0.
 static constexpr int32_t nUseHoldMilliseconds = 250;
 
-static constexpr float fVibrationScale = 1.5f;
+// The motors stop when the game has not set them for this long, as when a level loads.
+static constexpr uint64_t nVibrationMilliseconds = 250;
+
 static constexpr float fAdsLookScale = 0.6f;
 static constexpr float fPitchLookScale = 0.7f;
 
@@ -203,7 +193,6 @@ struct EngineState
     int32_t* pClientState;
     int32_t* pKeyCatchers;
     float* pViewAngles;
-    uint8_t** ppEntities;
     void* pQueEvent;
     uint8_t* pUiDisplay;
     int32_t* pMenuType;
@@ -238,46 +227,33 @@ static float fLookY = 0.0f;
 static bool bAdsHeld = false;
 static bool bPadInGame = false;
 
-static std::atomic<uint64_t> nRumbleUntil = 0;
-
 // First pad plugged in plays until unplugged. Only the pad thread opens and closes it.
 static std::atomic<SDL_Gamepad*> pPad = nullptr;
 
-static void SetVibration(float fLeft, float fRight)
+// Set on the main thread every frame, sent on the pad thread. The left motor is in the low word.
+static std::atomic<uint32_t> nVibrationMotors = 0;
+static std::atomic<uint64_t> nVibrationUntil = 0;
+
+static void SetVibration(const Motors& motors)
+{
+    const auto Speed = [](float f)
+    {
+        return static_cast<uint16_t>(std::clamp(f * nVibration / 100.0f, 0.0f, 1.0f) * 65535.0f);
+    };
+
+    nVibrationMotors = MAKELONG(Speed(motors.fLeft), Speed(motors.fRight));
+    nVibrationUntil = GetTickCount64() + nVibrationMilliseconds;
+}
+
+static void SendVibration()
 {
     auto* pRumblePad = pPad.load();
     if (!pRumblePad)
         return;
 
-    const auto fStrength = fVibrationScale * nVibration / 100.0f;
-    const auto Motor = [fStrength](float f)
-    {
-        return static_cast<Uint16>(std::clamp(f * fStrength, 0.0f, 1.0f) * 65535.0f);
-    };
-
-    // Duration 0 holds the motors until the next call.
-    SDL_RumbleGamepad(pRumblePad, Motor(fLeft), Motor(fRight), 0);
-}
-
-static int32_t PlayerHealth()
-{
-    auto* pEntities = game.ppEntities ? *game.ppEntities : nullptr;
-    return pEntities ? *reinterpret_cast<int32_t*>(pEntities + nEntityHealth) : 0;
-}
-
-static void Rumble(float fLeft, float fRight, uint32_t nMilliseconds)
-{
-    if (!nVibration || !bPadActive || PlayerHealth() <= 0)
-        return;
-
-    nRumbleUntil = GetTickCount64() + nMilliseconds;
-    SetVibration(fLeft, fRight);
-}
-
-static void StopRumble()
-{
-    nRumbleUntil = 0;
-    SetVibration(0.0f, 0.0f);
+    // Duration 0 holds the motors until the next call. SDL skips the send when nothing changed.
+    const auto nMotors = GetTickCount64() < nVibrationUntil ? nVibrationMotors.load() : 0;
+    SDL_RumbleGamepad(pRumblePad, LOWORD(nMotors), HIWORD(nMotors), 0);
 }
 
 // Deadzone on the stick's distance from centre, so diagonals keep their speed.
@@ -414,9 +390,7 @@ static void PadThread()
             padShared = state;
         }
 
-        const auto nUntil = nRumbleUntil.load();
-        if (nUntil && GetTickCount64() >= nUntil)
-            StopRumble();
+        SendVibration();
     }
 }
 
@@ -509,7 +483,6 @@ static void ReleaseGameButtons()
     nHeldGameButtons = 0;
     bAdsHeld = false;
     fMoveForward = fMoveRight = fLookX = fLookY = 0.0f;
-    StopRumble();
 }
 
 // Southpaw swaps the sticks.
@@ -761,19 +734,22 @@ static void TickSkip(const PadState& state)
     nHeldMenuButtons = state.nButtons;
 }
 
-// Rumble on damage follows the player's health, so falls and explosions count as well as bullets.
-static void UpdateDamageRumble()
+static bool bRumbles = false;
+
+// Rumbles run on without a pad in use too, so they are over in time.
+static void UpdateVibration()
 {
-    static int32_t nLastHealth = 0;
-    const auto nHealth = PlayerHealth();
+    if (!bRumbles)
+        return;
 
-    if (nHealth > 0 && nHealth < nLastHealth)
-    {
-        const auto fAmount = std::clamp((nLastHealth - nHealth) / 50.0f, 0.35f, 1.0f);
-        Rumble(fAmount, fAmount * 0.6f, 250);
-    }
+    const auto bPlaying = *game.pClientState == nStateActive;
+    if (!bPlaying)
+        StopAllRumbles();
 
-    nLastHealth = nHealth;
+    const auto motors = UpdateRumbles();
+    const auto bMenu = (*game.pKeyCatchers & (nCatcherConsole | nCatcherUi)) != 0;
+    const auto bFelt = bPlaying && !bMenu && bPadActive && !GameInputBlocked();
+    SetVibration(bFelt ? motors : Motors{});
 }
 
 static void UpdateUseHold()
@@ -796,6 +772,7 @@ static void __cdecl InFrame_Hook()
 
     bPadInGame = false;
     UpdateUseHold();
+    UpdateVibration();
 
     const auto bBlocked = GameInputBlocked().load();
     if (bBlocked || !state.bConnected)
@@ -807,8 +784,6 @@ static void __cdecl InFrame_Hook()
         nStaleButtons = state.nButtons;
         return;
     }
-
-    UpdateDamageRumble();
 
     const auto nState = *game.pClientState;
     const auto bMenu = (*game.pKeyCatchers & (nCatcherConsole | nCatcherUi)) != 0;
@@ -913,73 +888,6 @@ static void CreateCmd_Hook(SafetyHookContext& ctx)
     ApplyStickLook(fDelta);
 }
 
-enum class EventKind : uint8_t
-{
-    None,
-    Fire,
-    Melee,
-};
-
-static constexpr size_t nMaxEvents = 256;
-static std::array<EventKind, nMaxEvents> aEventKinds{};
-
-static constexpr std::string_view aFireEvents[] =
-{
-    "EV_FIRE_WEAPON", "EV_FIRE_WEAPONB", "EV_FIRE_WEAPON_LASTSHOT", "EV_FIRE_WEAPON_MG42",
-    "EV_FIRE_QUADBARREL_1", "EV_FIRE_QUADBARREL_2",
-};
-
-static bool InExe(const void* p)
-{
-    const auto nBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-    const auto* pDos = reinterpret_cast<const IMAGE_DOS_HEADER*>(nBase);
-    const auto* pNt = reinterpret_cast<const IMAGE_NT_HEADERS*>(nBase + pDos->e_lfanew);
-    const auto n = reinterpret_cast<uintptr_t>(p);
-    return n >= nBase && n < nBase + pNt->OptionalHeader.SizeOfImage;
-}
-
-// Event numbers come from the game's own name table, which ends where the names stop starting "EV_".
-static void ReadEventKinds(const char* const* ppNames)
-{
-    for (size_t i = 0; i < nMaxEvents && InExe(ppNames + i) && InExe(ppNames[i]); i++)
-    {
-        const std::string_view name(ppNames[i]);
-        if (!name.starts_with("EV_"))
-            break;
-
-        if (std::ranges::find(aFireEvents, name) != std::end(aFireEvents))
-            aEventKinds[i] = EventKind::Fire;
-        else if (name == "EV_MELEE_HIT")
-            aEventKinds[i] = EventKind::Melee;
-    }
-}
-
-static uint64_t nNextEventRumble = 0;
-
-// Only shots and hits the game really performs reach here, the player's predicted ones included.
-static void EntityEvent_Hook(SafetyHookContext& ctx)
-{
-    const auto nEvent = static_cast<size_t>(ctx.eax);
-    if (nEvent >= nMaxEvents || !ctx.ecx)
-        return;
-
-    const auto nEntity = *reinterpret_cast<uint16_t*>(ctx.ecx + nCentNumber);
-    const auto nNow = GetTickCount64();
-    if (nEntity != 0 || nNow < nNextEventRumble)
-        return;
-
-    if (aEventKinds[nEvent] == EventKind::Fire)
-    {
-        nNextEventRumble = nNow + 45;
-        Rumble(0.30f, 0.55f, 70);
-    }
-    else if (aEventKinds[nEvent] == EventKind::Melee)
-    {
-        nNextEventRumble = nNow + 150;
-        Rumble(0.55f, 0.55f, 150);
-    }
-}
-
 template<class T>
 static T Operand(const char* szPattern, ptrdiff_t nOffset)
 {
@@ -991,17 +899,15 @@ static bool FindEngine()
 {
     game.pClientState = Operand<int32_t*>(szClientStatePattern, 1);
     game.pKeyCatchers = Operand<int32_t*>(szKeyCatchersPattern, 2);
-    game.ppEntities = Operand<uint8_t**>(szEntitiesPattern, 2);
 
     auto queEvent = hook::pattern(szQueEventPattern);
     game.pQueEvent = queEvent.empty() ? nullptr : queEvent.get_first();
 
-    const auto bFound = game.pClientState && game.pKeyCatchers && game.ppEntities && game.pQueEvent;
+    const auto bFound = game.pClientState && game.pKeyCatchers && game.pQueEvent;
     return bFound && CanAddCommand();
 }
 
 static SafetyHookMid CreateCmdHook{};
-static SafetyHookMid EntityEventHook{};
 static SafetyHookMid QueEventHook{};
 static SafetyHookMid MouseEventHook{};
 
@@ -1028,17 +934,6 @@ static void HookKeyboardAndMouse()
         return LogWarn("Controller: CL_MouseEvent not found, only keys hand prompts back");
 
     MouseEventHook = safetyhook::create_mid(mouseEvent.get_first(), MouseEvent_Hook);
-}
-
-static void HookRumbleEvents()
-{
-    auto entityEvent = hook::pattern(szEntityEventPattern);
-    const auto* ppNames = Operand<const char* const*>(szEventNamesPattern, 3);
-    if (entityEvent.empty() || !ppNames)
-        return LogWarn("Controller: CG_EntityEvent not found, no rumble on firing");
-
-    ReadEventKinds(ppNames);
-    EntityEventHook = safetyhook::create_mid(entityEvent.get_first(), EntityEvent_Hook);
 }
 
 static SafetyHookMid CursorDrawHook{};
@@ -1094,7 +989,7 @@ static void InstallHooks()
     InFrameHook = safetyhook::create_inline(inFrame.get_first(), InFrame_Hook);
     CreateCmdHook = safetyhook::create_mid(createCmd.get_first(nCreateCmdHook), CreateCmd_Hook);
     HookKeyboardAndMouse();
-    HookRumbleEvents();
+    bRumbles = InstallRumbles();
     HookMenus();
 }
 
@@ -1116,7 +1011,8 @@ public:
 
         OverlordFix::onShutdownEvent() += []()
         {
-            StopRumble();
+            nVibrationUntil = 0;
+            SendVibration();
         };
     }
 } Controller;
