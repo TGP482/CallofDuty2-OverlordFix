@@ -12,10 +12,11 @@ import engine;
 import logging;
 import settings;
 
-// The Xbox 360 version's aim assist (COD2default.xex 0x82472108), rebuilt on the PC game's own data:
-// slowdown over a target, lock on that turns with a moving target, auto aim on aiming down the sight,
-// and strafe compensation. The game builds its target list on the server side and the view code reads
-// it the next frame; both run in this one process, so the list is built from the entities each frame.
+// The Xbox 360 version's stick look and aim assist (COD2default.xex 0x82472108), rebuilt on the PC game's
+// own data: turn rates that follow the zoom, slowdown over a target, lock on that turns with a moving
+// target, auto aim on aiming down the sight, and strafe compensation. The game builds its target list on
+// the server side and the view code reads it the next frame; both run in this one process, so the list is
+// built from the entities each frame.
 // PC and 360 share the gentity, playerState and cg_t layouts, so the offsets below are the 360's.
 
 // CG_GetViewFov: pm_flags, the offhand and current weapon, and the weapon def table.
@@ -105,6 +106,18 @@ namespace ent
 // aim_* dvars as COD2default.xex registers them, regions in 640x480 virtual pixels.
 namespace tune
 {
+    // Degrees a second. Yaw ramps up to its fast rate near the stick's edge.
+    constexpr float fTurnPitch = 60.0f;
+    constexpr float fTurnPitchAds = 55.0f;
+    constexpr float fTurnYaw = 80.0f;
+    constexpr float fTurnYawAds = 65.0f;
+    constexpr float fRampYaw = 260.0f;
+    constexpr float fRampYawAds = 65.0f;
+    constexpr float fRampYawMin = 0.65f;
+    constexpr float fRampYawMax = 0.9f;
+    constexpr float fRampYawUp = 540.0f;
+    constexpr float fRampYawDown = 720.0f;
+
     constexpr float fSlowdownWidth = 120.0f;
     constexpr float fSlowdownHeight = 90.0f;
     constexpr float fSlowdownPitch = 0.5f;
@@ -157,20 +170,21 @@ static constexpr float fPi = 3.14159265f;
 static constexpr float fDegToRad = fPi / 180.0f;
 static constexpr float fVelocityLerp = 8.0f;
 
+// The axes are -1 to 1, positive turning down and left like the view angles.
 export struct AimInput
 {
     float fDelta;
+    float fPitchAxis;
     float fYawAxis;
+    float fSensitivity;
     bool bAdsHeld;
 };
 
-// Scales for the stick's own turn, and degrees to add this frame.
+// Degrees to add this frame.
 export struct AimResult
 {
-    float fPitchScale = 1.0f;
-    float fYawScale = 1.0f;
-    float fPitchAdd = 0.0f;
-    float fYawAdd = 0.0f;
+    float fPitch = 0.0f;
+    float fYaw = 0.0f;
 };
 
 struct Vec3
@@ -316,6 +330,9 @@ static uint8_t* WeaponDef()
 
 static float AdsFraction()
 {
+    if (!game.pPmFlags)
+        return 0.0f;
+
     return std::clamp(Field<float>(game.pPmFlags, ps::nWeaponPosFrac), 0.0f, 1.0f);
 }
 
@@ -843,6 +860,40 @@ static std::pair<float, float> UpdateAutoAim(const View& view, bool bAdsHeld, fl
     return { fPitchStep, fYawStep };
 }
 
+static float fYawRate = 0.0f;
+
+// The fast rate builds up and dies down at a fixed pace, and waits while auto aim moves the view.
+static void UpdateYawRate(const AimInput& input)
+{
+    const auto fSlow = AdsLerp(tune::fTurnYaw, tune::fTurnYawAds) * input.fSensitivity;
+    const auto fFast = AdsLerp(tune::fRampYaw, tune::fRampYawAds) * input.fSensitivity;
+    if (autoAim.bActive)
+    {
+        fYawRate = fSlow;
+        return;
+    }
+
+    const auto fPast = std::fabs(input.fYawAxis) - tune::fRampYawMin;
+    const auto fRamp = std::clamp(fPast / (tune::fRampYawMax - tune::fRampYawMin), 0.0f, 1.0f);
+    const auto fDiff = fSlow + (fFast - fSlow) * fRamp - fYawRate;
+    fYawRate += std::clamp(fDiff, -tune::fRampYawDown * input.fDelta, tune::fRampYawUp * input.fDelta);
+}
+
+// The stick's own turn. Zoom slows it with the view, which is what keeps binoculars and scopes steady.
+static AimResult StickTurn(const AimInput& input, float fZoom)
+{
+    UpdateYawRate(input);
+
+    // aim_scale_view_axis: the weaker axis loses as much as the stronger one leads by.
+    const auto fLead = std::fabs(input.fPitchAxis) - std::fabs(input.fYawAxis);
+    const auto fPitchAxis = input.fPitchAxis * (1.0f - (std::max)(-fLead, 0.0f));
+    const auto fYawAxis = input.fYawAxis * (1.0f - (std::max)(fLead, 0.0f));
+
+    const auto fPitchRate = AdsLerp(tune::fTurnPitch, tune::fTurnPitchAds) * input.fSensitivity;
+    const auto fStep = fZoom * input.fDelta;
+    return { fPitchAxis * fPitchRate * fPitchScale * fStep, fYawAxis * fYawRate * fYawScale * fStep };
+}
+
 static bool bEnabled = true;
 static bool bFound = false;
 
@@ -853,29 +904,35 @@ static void Reset()
     aScreenTargets.clear();
 }
 
-// Called on the main thread from the usercmd, with the pad in charge.
-export AimResult AimAssistFrame(const AimInput& input)
+static AimResult AssistTurn(const AimInput& input, const View& view)
 {
-    if (!bEnabled || !bFound || !*game.ppEntities || input.fDelta <= 0.0f || !WeaponDef())
-    {
-        Reset();
-        return {};
-    }
-
     fClock += input.fDelta;
-    const auto view = ReadView();
     UpdateTargets(view, input.fDelta);
     UpdateScreenTargets(view);
 
-    AimResult result{};
     const auto [fAutoPitch, fAutoYaw] = UpdateAutoAim(view, input.bAdsHeld, input.fDelta);
     UpdateSlowdown(input.fDelta);
+    return { fAutoPitch, fAutoYaw + (LockonYaw(view, input.fYawAxis) + StrafeYaw(view)) * input.fDelta };
+}
 
-    result.fPitchScale = fPitchScale;
-    result.fYawScale = fYawScale;
-    result.fPitchAdd = fAutoPitch;
-    result.fYawAdd = fAutoYaw + (LockonYaw(view, input.fYawAxis) + StrafeYaw(view)) * input.fDelta;
-    return result;
+// Called on the main thread from the usercmd, with the pad in charge.
+export AimResult AimFrame(const AimInput& input)
+{
+    if (input.fDelta <= 0.0f)
+        return {};
+
+    if (!bFound)
+        return StickTurn(input, 1.0f);
+
+    AimResult assist{};
+    const auto view = ReadView();
+    if (bEnabled && *game.ppEntities && WeaponDef())
+        assist = AssistTurn(input, view);
+    else
+        Reset();
+
+    const auto turn = StickTurn(input, view.fZoom);
+    return { assist.fPitch + turn.fPitch, assist.fYaw + turn.fYaw };
 }
 
 static bool FindEngine()

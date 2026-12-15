@@ -112,8 +112,8 @@ static constexpr int32_t nUseHoldMilliseconds = 250;
 // The motors stop when the game has not set them for this long, as when a level loads.
 static constexpr uint64_t nVibrationMilliseconds = 250;
 
-static constexpr float fAdsLookScale = 0.6f;
-static constexpr float fPitchLookScale = 0.7f;
+// input_viewSensitivity is 0.8, 1, 1.8 or 4 on the console, so the slider's 5 is its medium and 20 its very high.
+static constexpr float fSliderPerSensitivity = 5.0f;
 
 export enum Button
 {
@@ -485,7 +485,7 @@ static void ReleaseGameButtons()
     fMoveForward = fMoveRight = fLookX = fLookY = 0.0f;
 }
 
-// Southpaw swaps the sticks.
+// Southpaw swaps the sticks, in the game only.
 struct Sticks
 {
     float fMoveX;
@@ -493,6 +493,14 @@ struct Sticks
     float fLookX;
     float fLookY;
 };
+
+// MAP_SQUARED: each axis times the stick's distance from centre, for finer small moves.
+static void SquareStick(float& fX, float& fY)
+{
+    const auto fDistance = std::sqrt(fX * fX + fY * fY);
+    fX *= fDistance;
+    fY *= fDistance;
+}
 
 static Sticks SplitSticks(const PadState& state)
 {
@@ -503,6 +511,8 @@ static Sticks SplitSticks(const PadState& state)
     sticks.fMoveY = bSouthpaw ? state.fRightY : state.fLeftY;
     sticks.fLookX = bSouthpaw ? state.fLeftX : state.fRightX;
     sticks.fLookY = bSouthpaw ? state.fLeftY : state.fRightY;
+    SquareStick(sticks.fMoveX, sticks.fMoveY);
+    SquareStick(sticks.fLookX, sticks.fLookY);
     return sticks;
 }
 
@@ -534,15 +544,16 @@ static void TickGame(const PadState& state)
     nHeldGameButtons = nButtons;
 }
 
-static uint16_t AddStickNav(const Sticks& sticks, uint16_t nButtons)
+static uint16_t AddStickNav(const PadState& state)
 {
-    if (sticks.fMoveY > fStickPressed)
+    auto nButtons = state.nButtons;
+    if (state.fLeftY > fStickPressed)
         nButtons |= 1 << BTN_UP;
-    if (sticks.fMoveY < -fStickPressed)
+    if (state.fLeftY < -fStickPressed)
         nButtons |= 1 << BTN_DOWN;
-    if (sticks.fMoveX < -fStickPressed)
+    if (state.fLeftX < -fStickPressed)
         nButtons |= 1 << BTN_LEFT;
-    if (sticks.fMoveX > fStickPressed)
+    if (state.fLeftX > fStickPressed)
         nButtons |= 1 << BTN_RIGHT;
     return nButtons;
 }
@@ -691,7 +702,7 @@ static bool TickPregame(uint16_t nPressed)
 // The menus take the keyboard's own keys, so nothing in them has to change.
 static void TickMenu(const PadState& state, uint64_t nNow)
 {
-    const auto nButtons = AddStickNav(SplitSticks(state), state.nButtons);
+    const auto nButtons = AddStickNav(state);
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldMenuButtons);
 
     if (game.pUiDisplay)
@@ -837,13 +848,6 @@ static float FrameSeconds()
     return std::clamp(fSeconds, 0.0f, 0.1f);
 }
 
-// cl_yawspeed and cl_pitchspeed are the keyboard turn rates, 140 degrees a second.
-static float TurnRate(const char* szName)
-{
-    const auto* pDvar = FindDvar(szName);
-    return pDvar ? pDvar->fValue : 140.0f;
-}
-
 // The xex's CL_GamepadMove stretches the stick's circle to the keyboard's square, so a full diagonal
 // gives both axes in full like two keys do. Without it the engine's diagonal runs at 0.707.
 static float SquareScale(float fX, float fY)
@@ -858,19 +862,11 @@ static float SquareScale(float fX, float fY)
 
 static void ApplyStickLook(float fDelta)
 {
-    // A curve on the stick's distance from centre keeps small moves fine and the edge fast;
-    // the 0.1 to 20 slider lands on the console's range at its middle.
-    const auto fScale = 0.1875f * (fSensitivity.load() - 1.0f) + 0.5f;
-    const auto fAdsScale = bAdsHeld ? fAdsLookScale : 1.0f;
-    const auto fLook = (std::min)(std::sqrt(fLookX * fLookX + fLookY * fLookY), 1.0f);
-    const auto fCurve = fLook * fLook * fScale * fAdsScale * SquareScale(fLookX, fLookY);
-
-    const auto assist = AimAssistFrame({ fDelta, fLookX, bAdsHeld });
-    const auto fYaw = fLookX * fCurve * assist.fYawScale * (bInvertX ? -1.0f : 1.0f);
-    const auto fPitch = fLookY * fCurve * fPitchLookScale * assist.fPitchScale * (bInvertY ? -1.0f : 1.0f);
-
-    game.pViewAngles[1] += assist.fYawAdd - TurnRate("cl_yawspeed") * fDelta * fYaw;
-    game.pViewAngles[0] += assist.fPitchAdd - TurnRate("cl_pitchspeed") * fDelta * fPitch;
+    const auto fPitchAxis = bInvertY ? fLookY : -fLookY;
+    const auto fYawAxis = bInvertX ? fLookX : -fLookX;
+    const auto turn = AimFrame({ fDelta, fPitchAxis, fYawAxis, fSensitivity / fSliderPerSensitivity, bAdsHeld });
+    game.pViewAngles[0] += turn.fPitch;
+    game.pViewAngles[1] += turn.fYaw;
 }
 
 // Runs after the keyboard and mouse moves are in, ahead of the pitch clamp and CL_FinishMove.
