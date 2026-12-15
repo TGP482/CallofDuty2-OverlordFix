@@ -29,10 +29,26 @@ static constexpr ptrdiff_t nFreeScript = 1;
 
 static constexpr ptrdiff_t nScriptText = 0x40;
 
+// Item_Multi_Setting, the text a list shows: the item in EAX.
+static constexpr auto szMultiSettingPattern = "51 55 8B A8 EC 02 00 00 85 ED 75 08 B8 ? ? ? ? 5D 59 C3";
+
+static constexpr ptrdiff_t nItemDvar = 0x2C0;
+static constexpr ptrdiff_t nItemTypeData = 0x2EC;
+
 static constexpr auto szRestartDvar = "ovf_restart";
 
-// The engine drops the whole file over a dvarFloatList with more.
+// The engine drops the whole file over a dvarFloatList with more. A longer list gets this many of its
+// choices at a time, see SlideList.
 static constexpr size_t nMaxChoices = 31;
+
+// multiDef_t
+struct MultiDef
+{
+    const char* aLabels[32];
+    const char* aStrings[32];
+    float aValues[32];
+    int32_t nCount;
+};
 
 // The section starts under Reset System Defaults, and Back moves down to make room for it.
 static constexpr int32_t nSectionY = 303;
@@ -55,6 +71,7 @@ struct MenuRow
     const PanelRow* pRow;
     std::vector<Option> options;
     MenuList list;
+    std::vector<std::string> labels{};
 };
 
 struct MenuPage
@@ -74,29 +91,14 @@ static float ToFloat(const std::string& szText)
     return std::strtof(szText.c_str(), nullptr);
 }
 
-// The panel's options, in coarser steps where they run past what a menu list holds.
-static std::vector<Option> MenuOptions(const PanelRow& row)
+static std::string Label(const Option& option, const char* szUnit)
 {
-    if (row.options.size() < nMaxChoices)
-        return row.options;
-
-    switch (row.pref)
-    {
-    case PREF_INTERNALRESOLUTIONX:
-        return Range(50, 200, 5);
-    case PREF_LOOKSENSITIVITY:
-        return Range(1, 20, 1);
-    default:
-        return Range(60, 120, 5);
-    }
+    return option.szLabel ? option.szLabel : Number(option.fValue) + szUnit;
 }
 
 // A value between the steps still gets its place in the list, or the menu would show the nearest one.
 static void EnsureOption(MenuRow& row)
 {
-    if (row.options.size() == nMaxChoices)
-        return;
-
     const auto fValue = RowValue(*row.pRow);
     const auto AtOrPast = [fValue](const Option& option) { return option.fValue > fValue - 0.001f; };
     const auto it = std::find_if(row.options.begin(), row.options.end(), AtOrPast);
@@ -107,7 +109,7 @@ static void EnsureOption(MenuRow& row)
 static MenuRow MakeRow(const PanelRow& row)
 {
     const std::string szKey = row.szKey;
-    return { &row, MenuOptions(row), { "ovf_" + szKey.substr(szKey.find('/') + 1) } };
+    return { &row, row.options, { "ovf_" + szKey.substr(szKey.find('/') + 1) } };
 }
 
 // The stock Anti-aliasing list with 8x, on the panel's MSAA setting.
@@ -172,8 +174,8 @@ static std::vector<MenuPage>& Pages()
 static std::string ListKeywords(const MenuList& list, const std::vector<Option>& options, const char* szUnit = "")
 {
     auto s = std::format("dvar \"{}\" dvarFloatList {{", list.szDvar);
-    for (const auto& [fValue, szLabel] : options)
-        s += std::format(" \"{}\" {}", szLabel ? szLabel : Number(fValue) + szUnit, Number(fValue));
+    for (size_t i = 0; i < (std::min)(options.size(), nMaxChoices); i++)
+        s += std::format(" \"{}\" {}", Label(options[i], szUnit), Number(options[i].fValue));
     return s + " }";
 }
 
@@ -192,7 +194,7 @@ static std::string RowItems(const MenuRow& row, int32_t nY)
     s += std::format("itemDef {{ name ovf_value type ITEM_TYPE_MULTI text \" \" {} "
         "rect 0 {} OPTIONS_BIND_SIZE\ntextalignx OPTIONS_BIND_ALIGN_X {} mouseEnter {{ play \"mouse_over\"; }} "
         "action {{ play \"mouse_click\"; }} }}\n",
-        ListKeywords(row.list, row.options, row.pRow->bRenderScale ? "%" : ""), nY, szRowStyle);
+        ListKeywords(row.list, row.options, row.pRow->szUnit), nY, szRowStyle);
     return s;
 }
 
@@ -287,8 +289,12 @@ static bool PatchOptions(std::string& s)
     {
         for (auto& row : page.rows)
         {
-            row.options = MenuOptions(*row.pRow);
+            row.options = row.pRow->options;
             EnsureOption(row);
+
+            row.labels.clear();
+            for (const auto& option : row.options)
+                row.labels.push_back(Label(option, row.pRow->szUnit));
         }
         szPages += PageMenu(page);
     }
@@ -473,6 +479,52 @@ static void SyncTextureFilter()
     ShowValue(TextureFilterList, TextureFilters[nOption].fValue, fPicked.has_value());
 }
 
+static const MenuRow* FindLongRow(std::string_view dvar)
+{
+    for (const auto& page : Pages())
+    {
+        for (const auto& row : page.rows)
+        {
+            if (row.options.size() > nMaxChoices && row.list.szDvar == dvar)
+                return &row;
+        }
+    }
+    return nullptr;
+}
+
+// Keeps the current value in the middle of what the list holds, with the ends joined, so it steps and
+// wraps as if it held every choice.
+static void SlideList(MultiDef& multi, const MenuRow& row)
+{
+    constexpr auto nMiddle = nMaxChoices / 2;
+    const auto nCurrent = NearestOption(row.options, row.list.fShown);
+    const auto nSize = row.options.size();
+    const auto ValueAt = [&row](size_t n) { return ToFloat(Number(row.options[n].fValue)); };
+    if (multi.aValues[nMiddle] == ValueAt(nCurrent))
+        return;
+
+    for (size_t i = 0; i < nMaxChoices; i++)
+    {
+        const auto n = (nCurrent + nSize - nMiddle + i) % nSize;
+        multi.aLabels[i] = row.labels[n].c_str();
+        multi.aValues[i] = ValueAt(n);
+    }
+}
+
+// Runs for every list drawn, so it is in place before a key can step it.
+static void MultiSetting_Hook(SafetyHookContext& ctx)
+{
+    const auto* szDvar = *reinterpret_cast<const char**>(ctx.eax + nItemDvar);
+    auto* pMulti = *reinterpret_cast<MultiDef**>(ctx.eax + nItemTypeData);
+    if (!szDvar || !pMulti)
+        return;
+
+    if (const auto* pRow = FindLongRow(szDvar))
+        SlideList(*pMulti, *pRow);
+}
+
+static SafetyHookMid MultiSettingHook{};
+
 static void Update()
 {
     for (auto& page : Pages())
@@ -507,11 +559,13 @@ public:
             auto loadScriptFile = hook::pattern(szLoadScriptFilePattern);
             auto loadScriptMemory = hook::pattern(szLoadScriptMemoryPattern);
             auto freeScript = hook::pattern(szFreeScriptPattern);
-            if (loadScriptFile.empty() || loadScriptMemory.empty() || freeScript.empty())
+            auto multiSetting = hook::pattern(szMultiSettingPattern);
+            if (loadScriptFile.empty() || loadScriptMemory.empty() || freeScript.empty() || multiSetting.empty())
                 return LogWarn("SettingsMenu: menu loader not found, options menu left stock");
 
             pLoadScriptMemory = loadScriptMemory.get_first();
             pFreeScript = freeScript.get_first(nFreeScript);
+            MultiSettingHook = safetyhook::create_mid(multiSetting.get_first(), MultiSetting_Hook);
             LoadScriptFileHook = safetyhook::create_inline(loadScriptFile.get_first(), LoadScriptFile_Hook);
             OverlordFix::onOverlayEvent() += Update;
         };

@@ -36,6 +36,7 @@ export struct PanelRow
     bool bRestart = false;
     // A percentage of the back buffer, saved as the InternalResolutionX and Y pair.
     bool bRenderScale = false;
+    const char* szUnit = "";
 };
 
 static std::vector<Option> Numbers(std::initializer_list<float> values)
@@ -47,7 +48,7 @@ static std::vector<Option> Numbers(std::initializer_list<float> values)
 }
 
 // Counted in whole steps, so 0.1 steps do not drift.
-export std::vector<Option> Range(float fFirst, float fLast, float fStep)
+static std::vector<Option> Range(float fFirst, float fLast, float fStep)
 {
     std::vector<Option> options;
     const auto nSteps = static_cast<int>(std::lround((fLast - fFirst) / fStep));
@@ -65,8 +66,8 @@ static std::vector<Option> FrameRates()
 
 static std::vector<Option> Fovs()
 {
-    auto options = Range(1, 160, 1);
-    options[80 - 1].szLabel = "80 (Default)";
+    auto options = Range(45, 140, 1);
+    options[80 - 45].szLabel = "80 (Default)";
     return options;
 }
 
@@ -85,7 +86,7 @@ export const std::vector<PanelRow>& SettingsRows()
         { nullptr, "Display Mode", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
             { { 1, "Fullscreen" }, { 2, "Borderless" }, { 3, "Windowed" } }, true },
         { nullptr, "Render Resolution", "Display/InternalResolutionX", PREF_INTERNALRESOLUTIONX, 100,
-            Range(20, 200, 5), true, true },
+            Range(20, 200, 5), true, true, "%" },
         { nullptr, "Scaling Filter", "Display/ScalingFilter", PREF_SCALINGFILTER, 1,
             { { 0, "Point" }, { 1, "Bilinear" } } },
         { nullptr, "Max Frame Rate", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
@@ -101,7 +102,7 @@ export const std::vector<PanelRow>& SettingsRows()
             { { 0, "Off" }, { 1, "Call of Duty 2" }, { 2, "Call of Duty Classic" } } },
         { nullptr, "Ambient Occlusion", "Graphics/SSAO", PREF_SSAO, 0, { { 0, "Off" }, { 1, "SSAO" } }, true },
         { nullptr, "Draw Distance", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
-            { { 1, "1x (Default)" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" } } },
+            { { 1, "1x (Default)" }, { 2, "2x" }, { 4, "4x" }, { 6, "6x" }, { 8, "8x" } } },
         { nullptr, "Objective Glow", "Graphics/ObjectiveGlow", PREF_OBJECTIVEGLOW, 1, OffOn },
         { "Field of View" },
         { nullptr, "Field of View", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
@@ -125,7 +126,8 @@ export const std::vector<PanelRow>& ControllerRows()
         { nullptr, "Look Sensitivity", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
         { nullptr, "Invert X Axis", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
         { nullptr, "Invert Y Axis", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
-        { nullptr, "Vibration Strength", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
+        { nullptr, "Vibration Strength", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10),
+            false, false, "%" },
         { nullptr, "Aim Assist", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
     };
 
@@ -187,7 +189,7 @@ static std::string ValueText(const PanelRow& row)
         return std::format("{}% ({}X{})", nPercent, ScalePixels(nOutputW, nPercent), ScalePixels(nOutputH, nPercent));
     }
 
-    return option.szLabel ? option.szLabel : std::format("{:g}", option.fValue);
+    return option.szLabel ? option.szLabel : std::format("{:g}{}", option.fValue, row.szUnit);
 }
 
 // Set by a change the renderer only picks up on vid_restart, until Apply runs it.
