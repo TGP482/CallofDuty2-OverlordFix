@@ -124,8 +124,8 @@ static void ApplyHud()
 }
 
 // The 360's ui/hud.menu, read from its common.ff, where it places things differently from the PC's:
-// the compass further in, a smaller stance icon nearer the corner, the use hint higher, and a
-// taller health bar. The PC values are in the comments.
+// the compass further in, a smaller stance icon nearer the corner, the use hint higher, a taller
+// health bar, and larger text on the use and mantle hints. The PC values are in the comments.
 struct MenuPlace
 {
     const char* szMenu;
@@ -137,6 +137,13 @@ struct ItemPlace
     const char* szMenu;
     const char* szItem;
     float aRect[4];
+};
+
+struct ItemTextScale
+{
+    const char* szMenu;
+    const char* szItem;
+    float fScale;
 };
 
 static constexpr MenuPlace aMenuPlaces[] =
@@ -154,12 +161,19 @@ static constexpr ItemPlace aItemPlaces[] =
     { "Health", "healthbarcross", { 0.0f, 3.0f, 12.0f, 12.0f } },   // 0 0 12 12
 };
 
+static constexpr ItemTextScale aItemTextScales[] =
+{
+    { "MantleHint", "chRect", 0.35f },  // 0.21
+    { "Cursorhints", "chRect", 0.35f }, // 0.21
+};
+
 // menuDef_t and itemDef_t both open with window_t.
 static constexpr ptrdiff_t nWindowRect = 0x00;
 static constexpr ptrdiff_t nWindowRectClient = 0x60;
 static constexpr ptrdiff_t nWindowName = 0xC0;
 static constexpr ptrdiff_t nMenuItemCount = 0x218;
 static constexpr ptrdiff_t nMenuItems = 0x27C;
+static constexpr ptrdiff_t nItemTextScale = 0x28C;
 
 // CG_Init loads ui/hud.txt into the cgame UI context, then looks up "Compass" in it.
 static constexpr auto szHudLoadPattern =
@@ -180,6 +194,7 @@ static void* pUpdatePosition = nullptr;
 // The places each menu came with from hud.menu on this map, so turning the setting off puts them back.
 static std::array<std::array<float, 2>, std::size(aMenuPlaces)> aStockMenuPlaces{};
 static std::array<std::array<float, 4>, std::size(aItemPlaces)> aStockItemPlaces{};
+static std::array<float, std::size(aItemTextScales)> aStockTextScales{};
 
 static void UpdatePosition(uint8_t* pMenu)
 {
@@ -214,6 +229,13 @@ static uint8_t* FindPlacedItem(const ItemPlace& place)
     return pMenu ? FindItem(pMenu, place.szItem) : nullptr;
 }
 
+static float* FindTextScale(const ItemTextScale& text)
+{
+    auto* pMenu = FindMenu(pHudContext, text.szMenu);
+    auto* pItem = pMenu ? FindItem(pMenu, text.szItem) : nullptr;
+    return pItem ? reinterpret_cast<float*>(pItem + nItemTextScale) : nullptr;
+}
+
 static void SaveStockPlaces()
 {
     for (size_t i = 0; i < std::size(aMenuPlaces); i++)
@@ -226,6 +248,12 @@ static void SaveStockPlaces()
     {
         if (auto* pItem = FindPlacedItem(aItemPlaces[i]))
             std::memcpy(aStockItemPlaces[i].data(), pItem + nWindowRectClient, sizeof(aStockItemPlaces[i]));
+    }
+
+    for (size_t i = 0; i < std::size(aItemTextScales); i++)
+    {
+        if (const auto* pScale = FindTextScale(aItemTextScales[i]))
+            aStockTextScales[i] = *pScale;
     }
 }
 
@@ -249,6 +277,12 @@ static void PlaceMenus(bool bConsole)
         const auto* pRect = bConsole ? aItemPlaces[i].aRect : aStockItemPlaces[i].data();
         if (auto* pItem = FindPlacedItem(aItemPlaces[i]))
             std::memcpy(pItem + nWindowRectClient, pRect, sizeof(aItemPlaces[i].aRect));
+    }
+
+    for (size_t i = 0; i < std::size(aItemTextScales); i++)
+    {
+        if (auto* pScale = FindTextScale(aItemTextScales[i]))
+            *pScale = bConsole ? aItemTextScales[i].fScale : aStockTextScales[i];
     }
 
     for (const auto* szMenu : { "Compass", "stance", "Cursorhints", "Health" })
@@ -308,6 +342,64 @@ static void HookHudLoad()
     DrawScreenHook = safetyhook::create_mid(drawScreen.get_first(), DrawScreen_Hook);
 }
 
+// The centred hints from maps/_utility.gsc, such as "Press [X] over a weapon to pick it up.". The same
+// script gives the 360 a font scale of 2 on a strip 52 high, and the PC 1.6 on one 42 high.
+struct HudElem
+{
+    int32_t nType;      // 0x00
+    float fX;           // 0x04
+    float fY;           // 0x08
+    float fZ;           // 0x0C
+    float fFontScale;   // 0x10
+};
+
+static_assert(offsetof(HudElem, fFontScale) == 0x10);
+
+static constexpr float fHintX = 0.0f;
+static constexpr float fHintY = -40.0f;
+static constexpr float fStockHintScale = 1.6f;
+static constexpr float fConsoleHintScale = 2.0f;
+static constexpr uint32_t nHintStripWidth = 650;
+static constexpr uint32_t nStockHintStripHeight = 42;
+static constexpr uint32_t nConsoleHintStripHeight = 52;
+
+// Sets a hudelem's font or alignment by name, the hudelem in EDX. The script aligns a hint last, with
+// the place and scale already set.
+static constexpr auto szSetHudElemEnumPattern = "8B 44 24 04 81 EC 00 08 00 00 53 55 8B AC 24 14 08 00 00 56 57 "
+    "8B 78 04";
+
+// hudelem setShader, with the width in EAX and the height in EBX, ahead of storing them.
+static constexpr auto szSetShaderPattern = "8B 54 24 14 8B 44 24 10 89 7E 50 89 7E 54 89 7E 58";
+static constexpr ptrdiff_t nSetShaderHook = 8;
+
+static void SetHudElemEnum_Hook(SafetyHookContext& ctx)
+{
+    auto* pElem = reinterpret_cast<HudElem*>(ctx.edx);
+    const auto bHint = pElem->fX == fHintX && pElem->fY == fHintY && pElem->fFontScale == fStockHintScale;
+    if (bHint && IsConsoleHud())
+        pElem->fFontScale = fConsoleHintScale;
+}
+
+static void SetShader_Hook(SafetyHookContext& ctx)
+{
+    if (ctx.eax == nHintStripWidth && ctx.ebx == nStockHintStripHeight && IsConsoleHud())
+        ctx.ebx = nConsoleHintStripHeight;
+}
+
+static SafetyHookMid SetHudElemEnumHook{};
+static SafetyHookMid SetShaderHook{};
+
+static void HookHints()
+{
+    auto setEnum = hook::pattern(szSetHudElemEnumPattern);
+    auto setShader = hook::pattern(szSetShaderPattern);
+    if (setEnum.empty() || setShader.empty())
+        return LogWarn("ConsoleHud: hudelem setters not found, centred hints stay the PC size");
+
+    SetHudElemEnumHook = safetyhook::create_mid(setEnum.get_first(), SetHudElemEnum_Hook);
+    SetShaderHook = safetyhook::create_mid(setShader.get_first(nSetShaderHook), SetShader_Hook);
+}
+
 class ConsoleHud
 {
 public:
@@ -323,6 +415,7 @@ public:
         {
             HookHudLoad();
             FindFontSizes();
+            HookHints();
         };
 
         OverlordFix::onIniFileChange() += []()
