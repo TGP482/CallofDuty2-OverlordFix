@@ -62,6 +62,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 
 ### Fixes
 - Fixed the damage direction indicator appearing small at higher resolutions.
+- Fixed an issue where objects, rain and smoke could disappear at higher draw distances, by raising the engine's limit of 2046 models per frame to 13000.
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
