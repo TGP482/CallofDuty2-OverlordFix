@@ -312,8 +312,21 @@ static bool ReplaceList(std::string& s, std::string_view szStockDvar, const std:
     return true;
 }
 
+// Stock labels without the decoration the others have, so the arrows stop on them.
+static constexpr std::string_view aFocusableLabels[] =
+{
+    "\"@MENU_NUMBER_OF_DYNAMIC_LIGHTS\"", "\"@MENU_ZFEATHER_SMOKE\"", "\"@MENU_NUMBER_OF_CORPSES\""
+};
+
 static bool PatchGraphics(std::string& s)
 {
+    for (const auto szLabel : aFocusableLabels)
+    {
+        const auto n = s.find(szLabel);
+        if (n != std::string::npos)
+            s.insert(n + szLabel.size(), " decoration");
+    }
+
     return ReplaceList(s, "dvar \"ui_r_aasamples\"", ListKeywords(Antialiasing().list, Antialiasing().options)) &&
         ReplaceList(s, "dvar \"ui_r_texturemode\"", ListKeywords(TextureFilterList, TextureFilters));
 }

@@ -5,6 +5,7 @@ module;
 #include <atomic>
 #include <bit>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -60,7 +61,10 @@ static constexpr auto szItemRunScriptPattern =
 static constexpr ptrdiff_t nDisplayMenus = 0x130;
 static constexpr ptrdiff_t nDisplayMenuCount = 0x170;
 
-// Menus and items share the window flags.
+// Menus and items share the window name and flags.
+static constexpr ptrdiff_t nWindowName = 0xC0;
+static constexpr ptrdiff_t nWindowStaticFlags = 0xE4;
+static constexpr uint32_t nWindowDecoration = 0x100000;
 static constexpr ptrdiff_t nWindowFlags = 0xE8;
 static constexpr uint32_t nWindowMouseOver = 1;
 static constexpr uint32_t nWindowFocus = 2;
@@ -74,6 +78,7 @@ static constexpr ptrdiff_t nMenuItems = 0x27C;
 // itemDef_t
 static constexpr ptrdiff_t nItemMouseEnter = 0x2A8;
 static constexpr ptrdiff_t nItemMouseExit = 0x2AC;
+static constexpr ptrdiff_t nItemAction = 0x2B0;
 
 // UI_SetActiveMenu's pregame, the Click to Start screen. CL_KeyEvent lets only a left click through to it.
 static constexpr int32_t nMenuPregame = 6;
@@ -577,39 +582,49 @@ static uint32_t& WindowFlags(uint8_t* pWindow)
     return *reinterpret_cast<uint32_t*>(pWindow + nWindowFlags);
 }
 
+static uint32_t& StaticFlags(uint8_t* pWindow)
+{
+    return *reinterpret_cast<uint32_t*>(pWindow + nWindowStaticFlags);
+}
+
+static std::string_view Text(uint8_t* pWindow, ptrdiff_t nOffset)
+{
+    const auto* szText = *reinterpret_cast<const char**>(pWindow + nOffset);
+    return szText ? szText : "";
+}
+
 static bool IsFocused(uint8_t* pWindow)
 {
     constexpr auto nWanted = nWindowFocus | nWindowVisible;
     return (WindowFlags(pWindow) & nWanted) == nWanted;
 }
 
+// Topmost last.
+static std::span<uint8_t*> OpenMenus()
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(game.pUiDisplay + nDisplayMenuCount);
+    return { reinterpret_cast<uint8_t**>(game.pUiDisplay + nDisplayMenus), static_cast<size_t>(nCount) };
+}
+
+static std::span<uint8_t*> MenuItems(uint8_t* pMenu)
+{
+    const auto nCount = *reinterpret_cast<int32_t*>(pMenu + nMenuItemCount);
+    return { *reinterpret_cast<uint8_t***>(pMenu + nMenuItems), static_cast<size_t>(nCount) };
+}
+
 // Menu_GetFocused: the topmost open menu holding focus.
 static uint8_t* FocusedMenu()
 {
-    const auto nCount = *reinterpret_cast<int32_t*>(game.pUiDisplay + nDisplayMenuCount);
-    auto** ppMenus = reinterpret_cast<uint8_t**>(game.pUiDisplay + nDisplayMenus);
-
-    for (auto i = nCount - 1; i >= 0; i--)
-    {
-        if (IsFocused(ppMenus[i]))
-            return ppMenus[i];
-    }
-
-    return nullptr;
+    const auto menus = OpenMenus();
+    const auto it = std::find_if(menus.rbegin(), menus.rend(), IsFocused);
+    return it == menus.rend() ? nullptr : *it;
 }
 
 static uint8_t* FocusedItem(uint8_t* pMenu)
 {
-    const auto nCount = *reinterpret_cast<int32_t*>(pMenu + nMenuItemCount);
-    auto** ppItems = *reinterpret_cast<uint8_t***>(pMenu + nMenuItems);
-
-    for (int32_t i = 0; i < nCount; i++)
-    {
-        if (IsFocused(ppItems[i]))
-            return ppItems[i];
-    }
-
-    return nullptr;
+    const auto items = MenuItems(pMenu);
+    const auto it = std::find_if(items.begin(), items.end(), IsFocused);
+    return it == items.end() ? nullptr : *it;
 }
 
 static void RunItemScript(uint8_t* pItem, ptrdiff_t nScript)
@@ -627,7 +642,8 @@ static void UpdatePadHover(uint8_t* pMenu)
     if (pItem == pHoverItem)
         return;
 
-    if (pHoverItem && pHoverMenu == pMenu && (WindowFlags(pHoverItem) & nWindowMouseOver))
+    const auto bOpen = pHoverMenu && (WindowFlags(pHoverMenu) & nWindowVisible);
+    if (pHoverItem && bOpen && (WindowFlags(pHoverItem) & nWindowMouseOver))
     {
         RunItemScript(pHoverItem, nItemMouseExit);
         WindowFlags(pHoverItem) &= ~nWindowMouseOver;
@@ -642,12 +658,154 @@ static void UpdatePadHover(uint8_t* pMenu)
     }
 }
 
+// The options are two menus, the list on the right and over it the page it opened on the left, which takes
+// the focus. For the pad the list keeps it until A goes into a page, and B comes back out. Only one side is
+// highlighted at a time. The list's Controls links are for the keyboard and mouse.
+static constexpr std::string_view szOptionsList = "options_menu";
+static constexpr std::string_view aPagePrefixes[] = { "options_", "overlordfix_" };
+static constexpr std::string_view aControlsPages[] =
+{
+    "options_look", "options_move", "options_shoot", "options_misc", "options_control_defaults"
+};
+
+// Scripts are stored a quoted word at a time.
+static constexpr std::string_view szOpenCommand = "\"open\" \"";
+
+static bool bInPage = false;
+static uint8_t* pLeftPage = nullptr;
+
+static uint8_t* FindOptionsList()
+{
+    const auto menus = OpenMenus();
+    const auto IsList = [](uint8_t* pMenu) { return Text(pMenu, nWindowName) == szOptionsList; };
+    const auto it = std::find_if(menus.begin(), menus.end(), IsList);
+    return it == menus.end() ? nullptr : *it;
+}
+
+static bool IsPage(uint8_t* pMenu)
+{
+    const auto name = Text(pMenu, nWindowName);
+    const auto StartsName = [name](std::string_view prefix) { return name.starts_with(prefix); };
+    return name != szOptionsList && std::any_of(std::begin(aPagePrefixes), std::end(aPagePrefixes), StartsName);
+}
+
+static bool StartsWithControlsPage(std::string_view text)
+{
+    const auto IsStart = [text](std::string_view page) { return text.starts_with(page); };
+    return std::any_of(std::begin(aControlsPages), std::end(aControlsPages), IsStart);
+}
+
+static bool OpensControls(uint8_t* pItem)
+{
+    const auto action = Text(pItem, nItemAction);
+    const auto n = action.find(szOpenCommand);
+    return n != std::string_view::npos && StartsWithControlsPage(action.substr(n + szOpenCommand.size()));
+}
+
+// The arrows step over decoration. Set every frame, as vid_restart loads the menus anew.
+static void SkipControls(uint8_t* pList)
+{
+    for (auto* pItem : MenuItems(pList))
+    {
+        if (!OpensControls(pItem))
+            continue;
+
+        StaticFlags(pItem) &= ~nWindowDecoration;
+        if (!bPadActive)
+            continue;
+
+        StaticFlags(pItem) |= nWindowDecoration;
+        WindowFlags(pItem) &= ~nWindowFocus;
+    }
+}
+
+static void ClearRow(uint8_t* pMenu)
+{
+    if (auto* pItem = FocusedItem(pMenu))
+        WindowFlags(pItem) &= ~nWindowFocus;
+}
+
+static void MoveFocus(uint8_t* pFrom, uint8_t* pTo)
+{
+    WindowFlags(pFrom) &= ~nWindowFocus;
+    WindowFlags(pTo) |= nWindowFocus;
+}
+
+// The mouse gets the focus back where it expects it, on the page, or its rows would not take a click.
+static void RestorePageFocus(uint8_t* pList)
+{
+    bInPage = false;
+    if (pLeftPage && (WindowFlags(pLeftPage) & nWindowVisible) && FocusedMenu() == pList)
+        MoveFocus(pList, pLeftPage);
+    pLeftPage = nullptr;
+}
+
+static void SyncOptions()
+{
+    auto* pList = FindOptionsList();
+    if (!pList)
+    {
+        bInPage = false;
+        pLeftPage = nullptr;
+        return;
+    }
+
+    SkipControls(pList);
+    if (!bPadActive)
+        return RestorePageFocus(pList);
+
+    auto* pPage = FocusedMenu();
+    if (!pPage || !IsPage(pPage))
+        return;
+
+    if (bInPage)
+        return ClearRow(pList);
+
+    ClearRow(pPage);
+    MoveFocus(pPage, pList);
+    pLeftPage = pPage;
+
+    // Left open by the mouse.
+    if (StartsWithControlsPage(Text(pPage, nWindowName)))
+        WindowFlags(pPage) &= ~nWindowVisible;
+}
+
+static void EnterPage()
+{
+    auto* pMenu = FocusedMenu();
+    if (pMenu && Text(pMenu, nWindowName) == szOptionsList)
+        bInPage = true;
+}
+
+// SyncOptions does the rest. False outside a page, where B is Escape.
+static bool LeavePage()
+{
+    auto* pMenu = FocusedMenu();
+    if (!bInPage || !pMenu || !IsPage(pMenu))
+        return false;
+
+    bInPage = false;
+    return true;
+}
+
 static uint8_t* pSeenMenu = nullptr;
+
+// Whether the pad can step back onto the row used last.
+static bool HasLastItem(uint8_t* pMenu)
+{
+    const auto items = MenuItems(pMenu);
+    const auto nLast = *reinterpret_cast<int32_t*>(pMenu + nMenuCursorItem);
+    if (nLast < 0 || static_cast<size_t>(nLast) >= items.size())
+        return false;
+
+    return !(StaticFlags(items[nLast]) & nWindowDecoration);
+}
 
 // A menu starts highlighted once the pad is in use. The menu's own arrows pick the first item, or step
 // off the last one used and back. True when it acted, so the press that woke it does nothing else.
 static bool UpdateMenuFocus()
 {
+    SyncOptions();
     if (!bPadActive)
     {
         pSeenMenu = nullptr;
@@ -667,7 +825,7 @@ static bool UpdateMenuFocus()
         return false;
 
     Tap(nKeyDownArrow);
-    if (*reinterpret_cast<int32_t*>(pMenu + nMenuCursorItem) >= 0)
+    if (HasLastItem(pMenu))
         Tap(nKeyUpArrow);
     return true;
 }
@@ -726,8 +884,14 @@ static void TickMenu(const PadState& state, uint64_t nNow)
     UpdateNav(nButtons, BTN_RIGHT, nKeyRightArrow, nNow);
 
     if (nPressed & (1 << BTN_A))
+    {
+        if (game.pUiDisplay)
+            EnterPage();
         Tap(nKeyEnter);
-    if (nPressed & ((1 << BTN_B) | (1 << BTN_START)))
+    }
+
+    const auto bBack = (nPressed & ((1 << BTN_B) | (1 << BTN_START))) != 0;
+    if (bBack && !(game.pUiDisplay && LeavePage()))
         Tap(nKeyEscape);
 
     nHeldMenuButtons = nButtons;
@@ -938,6 +1102,8 @@ static uintptr_t nCursorDrawEndAddress = 0;
 // The cursor hides while the pad is the last device used, and shows again when the mouse moves.
 static void CursorDraw_Hook(SafetyHookContext& ctx)
 {
+    // Here too, as the menu tick stops when the pad is unplugged.
+    SyncOptions();
     if (bPadActive)
         ctx.eip = nCursorDrawEndAddress;
 }
