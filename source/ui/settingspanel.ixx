@@ -9,6 +9,7 @@ module;
 
 export module settingspanel;
 
+import cheats;
 import common;
 import device;
 import displaymode;
@@ -75,7 +76,7 @@ static UINT nOutputW = 0;
 static UINT nOutputH = 0;
 
 // Same names, ranges and defaults as the ini.
-static const std::vector<PanelRow>& Rows()
+static const std::vector<PanelRow>& SettingsRows()
 {
     static const std::vector<PanelRow> rows
     {
@@ -105,7 +106,19 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
         { nullptr, "VIEWMODEL FIELD OF VIEW", "FieldOfView/ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, 80,
             Fovs() },
-        { "CONTROLLER" },
+        { "GENERAL" },
+        { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
+        { nullptr, "PAUSE ON FOCUS LOSS", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
+    };
+
+    return rows;
+}
+
+static const std::vector<PanelRow>& ControllerRows()
+{
+    static const std::vector<PanelRow> rows
+    {
+        { "GENERAL" },
         { nullptr, "STICK LAYOUT", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
             { { 0, "DEFAULT" }, { 1, "SOUTHPAW" } } },
         { nullptr, "LOOK SENSITIVITY", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
@@ -113,9 +126,6 @@ static const std::vector<PanelRow>& Rows()
         { nullptr, "INVERT Y AXIS", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
         { nullptr, "VIBRATION STRENGTH", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
         { nullptr, "AIM ASSIST", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
-        { "GENERAL" },
-        { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
-        { nullptr, "PAUSE ON FOCUS LOSS", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
     };
 
     return rows;
@@ -194,10 +204,10 @@ static void StepRow(const PanelRow& row, int nStep)
     bRestartPending |= row.bRestart;
 }
 
-static void RestoreDefaults()
+static void RestoreDefaults(const std::vector<PanelRow>& rows)
 {
     std::map<std::string, std::string> changes;
-    for (const auto& row : Rows())
+    for (const auto& row : rows)
     {
         if (!row.szKey)
             continue;
@@ -237,6 +247,8 @@ static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
     { ImGuiCol_Button, Button }, { ImGuiCol_ButtonHovered, ButtonHovered }, { ImGuiCol_ButtonActive, ButtonHovered },
     { ImGuiCol_ScrollbarGrab, Highlight }, { ImGuiCol_ScrollbarGrabHovered, ButtonHovered },
     { ImGuiCol_ScrollbarGrabActive, Heading }, { ImGuiCol_Separator, Line }, { ImGuiCol_NavHighlight, Heading },
+    { ImGuiCol_Tab, Button }, { ImGuiCol_TabHovered, ButtonHovered }, { ImGuiCol_TabSelected, Highlight },
+    { ImGuiCol_TabSelectedOverline, Heading },
 };
 
 // Polled on the render thread; the window's own messages belong to the game.
@@ -263,6 +275,7 @@ static bool IsGameForeground()
 
 static WNDPROC GameWndProc = nullptr;
 static HWND hSubclassed = nullptr;
+static std::atomic<int32_t> nWheelDelta = 0;
 
 static bool IsInputMessage(UINT nMessage)
 {
@@ -290,6 +303,9 @@ static LRESULT CALLBACK PanelWndProc(HWND hWnd, UINT nMessage, WPARAM wParam, LP
         AddCommand("vid_restart\n");
         return 0;
     }
+
+    if (nMessage == WM_MOUSEWHEEL && GameInputBlocked())
+        nWheelDelta += GET_WHEEL_DELTA_WPARAM(wParam);
 
     const auto bSystemF10 = (nMessage == WM_SYSKEYDOWN || nMessage == WM_SYSKEYUP) && wParam == VK_F10;
     if (bSystemF10 || (GameInputBlocked() && IsInputMessage(nMessage)))
@@ -388,6 +404,7 @@ static void FeedMouse(ImGuiIO& io, bool bForeground)
     const auto fScaleY = io.DisplaySize.y / (std::max)(1.0f, static_cast<float>(client.bottom));
     io.AddMousePosEvent(cursor.x * fScaleX, cursor.y * fScaleY);
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, bForeground && IsKeyHeld(VK_LBUTTON));
+    io.AddMouseWheelEvent(0.0f, static_cast<float>(nWheelDelta.exchange(0)) / WHEEL_DELTA);
 }
 
 static void Section(const char* szTitle)
@@ -481,9 +498,9 @@ static int OptionRow(const char* szLabel, const char* szValue)
     return nStep;
 }
 
-static void DrawRows()
+static void DrawRows(const std::vector<PanelRow>& rows)
 {
-    for (const auto& row : Rows())
+    for (const auto& row : rows)
     {
         if (row.szHeading)
         {
@@ -495,6 +512,91 @@ static void DrawRows()
         if (nStep != 0)
             StepRow(row, nStep);
     }
+}
+
+// A row that runs something on Enter or a click.
+static bool ActionRow(const char* szLabel)
+{
+    const auto& style = ImGui::GetStyle();
+    const auto box = MeasureRow();
+    ImGui::PushID(szLabel);
+
+    const auto bPressed = ImGui::Selectable("##row", false, 0, ImVec2(box.fRowW, box.fRowH));
+    // Only for the focus highlight.
+    ArrowsWhenFocused();
+
+    ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(szLabel);
+
+    ImGui::PopID();
+    ImGui::SetCursorPos(ImVec2(box.fRowX, box.fRowY));
+    ImGui::Dummy(ImVec2(box.fRowW, box.fRowH));
+    return bPressed;
+}
+
+static void ToggleRow(const char* szLabel, std::atomic<bool>& bValue)
+{
+    if (OptionRow(szLabel, bValue ? "ON" : "OFF"))
+        bValue = !bValue;
+}
+
+// Session only, nothing here goes to the ini.
+static void DrawDebug()
+{
+    Section("PLAYER");
+    ToggleRow("INVINCIBILITY", Invincibility());
+    ToggleRow("INFINITE AMMO", InfiniteAmmo());
+
+    Section("LEVELS");
+    for (const auto& level : Levels())
+    {
+        if (ActionRow(level.c_str()))
+        {
+            LoadLevel(level);
+            bOpen = false;
+        }
+    }
+}
+
+// Either rows from the ini or its own draw.
+struct Page
+{
+    const char* szTitle;
+    const std::vector<PanelRow>& (*pRows)();
+    void (*pDraw)() = nullptr;
+};
+
+// Debug is last and single player only.
+static constexpr Page aPages[]
+{
+    { "SETTINGS", SettingsRows },
+    { "CONTROLLER", ControllerRows },
+    { "DEBUG", nullptr, DrawDebug },
+};
+
+static int32_t nPage = 0;
+
+static void DrawTabs()
+{
+    if (!ImGui::BeginTabBar("##pages"))
+        return;
+
+    const auto nCount = static_cast<int32_t>(std::size(aPages)) - (AreCheatsReady() ? 0 : 1);
+    const auto fGaps = ImGui::GetStyle().ItemInnerSpacing.x * (nCount - 1);
+    const auto fTabW = (ImGui::GetContentRegionAvail().x - fGaps) / nCount;
+
+    for (int32_t i = 0; i < nCount; i++)
+    {
+        ImGui::SetNextItemWidth(fTabW);
+        if (ImGui::BeginTabItem(aPages[i].szTitle))
+        {
+            nPage = i;
+            ImGui::EndTabItem();
+        }
+    }
+
+    ImGui::EndTabBar();
 }
 
 static void DrawTitle()
@@ -521,8 +623,11 @@ static void DrawFooter(float fEm)
         bOpen = false;
 
     ImGui::SameLine();
+    const auto pRows = aPages[nPage].pRows;
+    ImGui::BeginDisabled(!pRows);
     if (ImGui::Button("Defaults", ImVec2(fButtonW, 0)))
-        RestoreDefaults();
+        RestoreDefaults(pRows());
+    ImGui::EndDisabled();
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!bRestartPending);
@@ -544,6 +649,7 @@ static void DrawPanel()
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(fEm * 1.6f, fEm * 1.2f));
 
     constexpr ImGuiWindowFlags nFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
@@ -551,15 +657,21 @@ static void DrawPanel()
     if (ImGui::Begin("##overlordfix", nullptr, nFlags))
     {
         DrawTitle();
+        DrawTabs();
         const auto fFooter = ImGui::GetFrameHeightWithSpacing() + fEm;
-        ImGui::BeginChild("##rows", ImVec2(0, -fFooter), ImGuiChildFlags_NavFlattened);
-        DrawRows();
+        const auto& page = aPages[nPage];
+        // Named after the page, so each keeps its own scroll.
+        ImGui::BeginChild(page.szTitle, ImVec2(0, -fFooter), ImGuiChildFlags_NavFlattened);
+        if (page.pDraw)
+            page.pDraw();
+        else
+            DrawRows(page.pRows());
         ImGui::EndChild();
         DrawFooter(fEm);
     }
     ImGui::End();
 
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleVar(5);
     ImGui::PopStyleColor(static_cast<int>(std::size(PanelColors)));
 }
 
