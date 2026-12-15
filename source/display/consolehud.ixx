@@ -23,7 +23,7 @@ struct HudValue
 
 static constexpr HudValue aHudValues[] =
 {
-    { "cg_hudCompassSize",                  1.365f, 1.0f,   true  },
+    { "cg_hudCompassSize",                  1.36f,  1.0f,   true  },
     { "cg_subtitleWidthStandard",           47.0f,  80.0f,  false },
     { "cg_subtitleWidthWidescreen",         72.0f,  80.0f,  false },
     { "cg_subtitlePosX",                    138.0f, 120.0f, false },
@@ -31,6 +31,9 @@ static constexpr HudValue aHudValues[] =
     { "cg_subtitleCharHeight",              16.0f,  12.0f,  false },
     { "cg_objectiveListWrapCountStandard",  325.0f, 600.0f, false },
 };
+
+// Wide enough to take the 1.365 compass older versions saved.
+static constexpr float fSameValue = 0.01f;
 
 static float Read(const Dvar* pDvar, const HudValue& value)
 {
@@ -103,6 +106,42 @@ static void ApplyFontSizes(bool bConsole)
     }
 }
 
+// The name and weapon of the friendly under the crosshair: larger on the 360, with the weapon lower to fit.
+static constexpr auto szFriendNamePattern = "68 AB AA AA 3E 68 00 00 00 C0 68 00 00 C8 41";
+static constexpr auto szFriendWeaponPattern = "68 AB AA AA 3E 68 00 00 90 41 68 00 00 C8 41";
+static constexpr ptrdiff_t nFriendScaleOperand = 1;
+static constexpr ptrdiff_t nFriendYOperand = 6;
+static constexpr float fConsoleFriendScale = 0.375f;
+static constexpr float fStockFriendScale = 1.0f / 3.0f;
+static constexpr float fConsoleFriendWeaponY = 20.0f;
+static constexpr float fStockFriendWeaponY = 18.0f;
+
+static uint8_t* pFriendName = nullptr;
+static uint8_t* pFriendWeapon = nullptr;
+
+static void FindFriendText()
+{
+    auto name = hook::pattern(szFriendNamePattern);
+    auto weapon = hook::pattern(szFriendWeaponPattern);
+    if (name.empty() || weapon.empty())
+        return LogWarn("ConsoleHud: friendly name text not found, it stays the PC size");
+
+    pFriendName = name.get_first<uint8_t>();
+    pFriendWeapon = weapon.get_first<uint8_t>();
+}
+
+static void ApplyFriendText(bool bConsole)
+{
+    if (!pFriendName)
+        return;
+
+    const auto fScale = bConsole ? fConsoleFriendScale : fStockFriendScale;
+    const auto fWeaponY = bConsole ? fConsoleFriendWeaponY : fStockFriendWeaponY;
+    injector::WriteMemory<float>(pFriendName + nFriendScaleOperand, fScale, true);
+    injector::WriteMemory<float>(pFriendWeapon + nFriendScaleOperand, fScale, true);
+    injector::WriteMemory<float>(pFriendWeapon + nFriendYOperand, fWeaponY, true);
+}
+
 static void ApplyHud()
 {
     const auto bConsole = OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
@@ -115,17 +154,18 @@ static void ApplyHud()
 
         if (bConsole)
             Write(pDvar, value, value.fConsole);
-        else if (Read(pDvar, value) == value.fConsole)
+        else if (std::abs(Read(pDvar, value) - value.fConsole) < fSameValue)
             Write(pDvar, value, value.fStock);
     }
 
     ApplySafeArea(bConsole);
     ApplyFontSizes(bConsole);
+    ApplyFriendText(bConsole);
 }
 
-// The 360's ui/hud.menu, read from its common.ff, where it places things differently from the PC's:
-// the compass further in, a smaller stance icon nearer the corner, the use hint higher, a taller
-// health bar, and larger text on the use and mantle hints. The PC values are in the comments.
+// The 360's ui/hud.menu and ui/objective_info.menu, read from its common.ff, where they place things
+// differently from the PC's: the compass further in, a smaller stance icon nearer the corner, the use hint
+// higher, a taller health bar, and larger text on the hints and the objectives. PC values in the comments.
 struct MenuPlace
 {
     const char* szMenu;
@@ -148,23 +188,28 @@ struct ItemTextScale
 
 static constexpr MenuPlace aMenuPlaces[] =
 {
-    { "Compass",     { -40.0f, -120.0f } },  // -20 -140
-    { "stance",      { 75.0f, -50.0f } },    // 90 -70
-    { "Cursorhints", { 0.0f, 60.0f } },      // 0 70
+    { "Compass",       { -40.0f, -120.0f } },  // -20 -140
+    { "stance",        { 75.0f, -50.0f } },    // 90 -70
+    { "Cursorhints",   { 0.0f, 60.0f } },      // 0 70
+    { "objectiveinfo", { 0.0f, 0.0f } },       // -2 -2
 };
 
 static constexpr ItemPlace aItemPlaces[] =
 {
-    { "stance", "chRect",         { 0.0f, 0.0f, 50.0f, 50.0f } },   // 0 0 60 60
-    { "Health", "healthbarback",  { 13.0f, 0.0f, 130.0f, 18.0f } }, // 13 0 130 12
-    { "Health", "healthbar",      { 14.0f, 1.0f, 128.0f, 16.0f } }, // 14 1 128 10
-    { "Health", "healthbarcross", { 0.0f, 3.0f, 12.0f, 12.0f } },   // 0 0 12 12
+    { "stance",        "chRect",            { 0.0f, 0.0f, 50.0f, 50.0f } },    // 0 0 60 60
+    { "Health",        "healthbarback",     { 13.0f, 0.0f, 130.0f, 18.0f } },  // 13 0 130 12
+    { "Health",        "healthbar",         { 14.0f, 1.0f, 128.0f, 16.0f } },  // 14 1 128 10
+    { "Health",        "healthbarcross",    { 0.0f, 3.0f, 12.0f, 12.0f } },    // 0 0 12 12
+    { "objectiveinfo", "objectivecheckbox", { 15.0f, 75.0f, 16.0f, 16.0f } },  // 15 80 16 16
+    { "objectiveinfo", "objectiveheader",   { 15.0f, 50.0f, 350.0f, 40.0f } }, // 15 55 350 40
 };
 
 static constexpr ItemTextScale aItemTextScales[] =
 {
-    { "MantleHint", "chRect", 0.35f },  // 0.21
-    { "Cursorhints", "chRect", 0.35f }, // 0.21
+    { "MantleHint",    "chRect",            0.35f }, // 0.21
+    { "Cursorhints",   "chRect",            0.35f }, // 0.21
+    { "objectiveinfo", "objectivecheckbox", 0.38f }, // 0.30
+    { "objectiveinfo", "objectiveheader",   0.55f }, // 0.40
 };
 
 // menuDef_t and itemDef_t both open with window_t.
@@ -285,7 +330,7 @@ static void PlaceMenus(bool bConsole)
             *pScale = bConsole ? aItemTextScales[i].fScale : aStockTextScales[i];
     }
 
-    for (const auto* szMenu : { "Compass", "stance", "Cursorhints", "Health" })
+    for (const auto* szMenu : { "Compass", "stance", "Cursorhints", "Health", "objectiveinfo" })
     {
         if (auto* pMenu = FindMenu(pHudContext, szMenu))
             UpdatePosition(pMenu);
@@ -342,74 +387,136 @@ static void HookHudLoad()
     DrawScreenHook = safetyhook::create_mid(drawScreen.get_first(), DrawScreen_Hook);
 }
 
-// The centred hints from maps/_utility.gsc, such as "Press [X] over a weapon to pick it up.". The same
-// script gives the 360 a font scale of 2 on a strip 52 high, and the PC 1.6 on one 42 high.
+// The HUD elements the level scripts make. Those scripts carry a 360 branch with its own places and sizes,
+// and these tables pair each PC value with the 360 one.
 struct HudElem
 {
-    int32_t nType;      // 0x00
-    float fX;           // 0x04
-    float fY;           // 0x08
-    float fZ;           // 0x0C
-    float fFontScale;   // 0x10
+    int32_t nType;        // 0x00
+    float fX;             // 0x04
+    float fY;             // 0x08
+    float fZ;             // 0x0C
+    float fFontScale;     // 0x10
+    uint8_t pad14[0x20];
+    int32_t nWidth;       // 0x34
+    int32_t nHeight;      // 0x38
+    void* pMaterial;      // 0x3C
+    int32_t nFromWidth;   // 0x40
+    int32_t nFromHeight;  // 0x44
+    uint8_t pad48[0x08];
+    float fFromX;         // 0x50
+    float fFromY;         // 0x54
+    uint8_t pad58[0x28];
 };
 
-static_assert(offsetof(HudElem, fFontScale) == 0x10);
+static_assert(offsetof(HudElem, nWidth) == 0x34);
+static_assert(offsetof(HudElem, fFromX) == 0x50);
+static_assert(sizeof(HudElem) == 0x80);
 
-static constexpr float fHintX = 0.0f;
-static constexpr float fHintY = -40.0f;
-static constexpr float fStockHintScale = 1.6f;
-static constexpr float fConsoleHintScale = 2.0f;
-static constexpr uint32_t nHintStripWidth = 650;
-static constexpr uint32_t nStockHintStripHeight = 42;
-static constexpr uint32_t nConsoleHintStripHeight = 52;
+struct ElemPlace
+{
+    float aStock[2];
+    float aConsole[2];
+    float fTextScale;
+};
 
-// The bomb stopwatch, getstopwatch in the same script: the 360 puts it above its larger compass.
-static constexpr float aStockStopwatch[2] = { 58.0f, 95.0f };
-static constexpr float aConsoleStopwatch[2] = { 68.0f, 35.0f };
+struct ElemSize
+{
+    int32_t aStock[2];
+    int32_t aConsole[2];
+};
 
-// Sets a hudelem's font or alignment by name, the hudelem in EDX. The script aligns both last, with the
-// place and scale already set.
-static constexpr auto szSetHudElemEnumPattern = "8B 44 24 04 81 EC 00 08 00 00 53 55 8B AC 24 14 08 00 00 56 57 "
-    "8B 78 04";
+static constexpr ElemPlace aElemPlaces[] =
+{
+    { { 58.0f, 95.0f },    { 68.0f, 35.0f },    1.0f },  // bomb stopwatch
+    { { 0.0f, -40.0f },    { 0.0f, -40.0f },    1.25f }, // centred hints
+    { { 320.0f, 200.0f },  { 320.0f, 200.0f },  1.25f }, // trainyard crouch hint
+    { { -180.0f, 100.0f }, { -225.0f, 100.0f }, 1.25f }, // mission timers
+    { { -18.0f, 40.0f },   { -18.0f, 40.0f },   1.3f },  // artillery hint
+    { { -130.0f, -43.0f }, { -170.0f, -45.0f }, 1.25f }, // stance and objective hint text
+    { { -150.0f, -53.0f }, { -195.0f, -55.0f }, 1.0f },  // stance icon
+    { { -140.0f, -33.0f }, { -185.0f, -35.0f }, 1.0f },  // objective icon
+    { { 129.0f, 200.0f },  { 150.0f, 190.0f },  1.0f },  // where the stance icon flies to
+    { { 60.0f, 180.0f },   { 70.0f, 137.0f },   1.0f },  // where the objective icon flies to
+};
 
-// hudelem setShader, with the width in EAX and the height in EBX, ahead of storing them.
-static constexpr auto szSetShaderPattern = "8B 54 24 14 8B 44 24 10 89 7E 50 89 7E 54 89 7E 58";
-static constexpr ptrdiff_t nSetShaderHook = 8;
+static constexpr ElemSize aElemSizes[] =
+{
+    { { 650, 42 }, { 650, 52 } }, // strip behind the centred hints
+    { { 650, 50 }, { 650, 60 } }, // strip behind the stance and objective hints
+    { { 60, 60 },  { 65, 65 } },  // stance icon
+    { { 55, 55 },  { 60, 60 } },  // stance icon after its flight
+    { { 20, 20 },  { 25, 25 } },  // objective icon
+    { { 15, 15 },  { 20, 20 } },  // objective icon after its flight
+};
 
-static void SetHudElemEnum_Hook(SafetyHookContext& ctx)
+// The level title lines, the only elements with this text scale.
+static constexpr float fTitleScale = 1.75f;
+static constexpr float fConsoleTitleRise = 60.0f;
+
+// Returns how much larger the 360's text is there.
+static float PlaceElem(float& fX, float& fY)
+{
+    for (const auto& place : aElemPlaces)
+    {
+        if (fX == place.aStock[0] && fY == place.aStock[1])
+        {
+            fX = place.aConsole[0];
+            fY = place.aConsole[1];
+            return place.fTextScale;
+        }
+    }
+
+    return 1.0f;
+}
+
+static void SizeElem(int32_t& nWidth, int32_t& nHeight)
+{
+    for (const auto& size : aElemSizes)
+    {
+        if (nWidth == size.aStock[0] && nHeight == size.aStock[1])
+        {
+            nWidth = size.aConsole[0];
+            nHeight = size.aConsole[1];
+            return;
+        }
+    }
+}
+
+// The server frame, right after it copies the script elements to a player. EDI points at that player's state.
+static constexpr auto szHudElemCopyPattern = "8B 17 E8 ? ? ? ? 8D B7 04 FF FF FF E8";
+static constexpr ptrdiff_t nAfterHudElemCopy = 7;
+static constexpr ptrdiff_t nPlayerHudElems = 0x5C0;
+static constexpr size_t nMaxHudElems = 256;
+
+// Only the player's copy changes, so the scripts and saved games keep the PC values.
+static void HudElemCopy_Hook(SafetyHookContext& ctx)
 {
     if (!IsConsoleHud())
         return;
 
-    auto* pElem = reinterpret_cast<HudElem*>(ctx.edx);
-    if (pElem->fX == fHintX && pElem->fY == fHintY && pElem->fFontScale == fStockHintScale)
-        pElem->fFontScale = fConsoleHintScale;
-
-    if (pElem->fX == aStockStopwatch[0] && pElem->fY == aStockStopwatch[1])
+    auto* pElems = reinterpret_cast<HudElem*>(*reinterpret_cast<uint8_t**>(ctx.edi) + nPlayerHudElems);
+    for (size_t i = 0; i < nMaxHudElems && pElems[i].nType != 0; i++)
     {
-        pElem->fX = aConsoleStopwatch[0];
-        pElem->fY = aConsoleStopwatch[1];
+        auto& elem = pElems[i];
+        if (elem.fFontScale == fTitleScale)
+            elem.fY -= fConsoleTitleRise;
+
+        elem.fFontScale *= PlaceElem(elem.fX, elem.fY);
+        PlaceElem(elem.fFromX, elem.fFromY);
+        SizeElem(elem.nWidth, elem.nHeight);
+        SizeElem(elem.nFromWidth, elem.nFromHeight);
     }
 }
 
-static void SetShader_Hook(SafetyHookContext& ctx)
+static SafetyHookMid HudElemCopyHook{};
+
+static void HookHudElems()
 {
-    if (ctx.eax == nHintStripWidth && ctx.ebx == nStockHintStripHeight && IsConsoleHud())
-        ctx.ebx = nConsoleHintStripHeight;
-}
+    auto pattern = hook::pattern(szHudElemCopyPattern);
+    if (pattern.empty())
+        return LogWarn("ConsoleHud: hudelem copy not found, script hints and timers stay the PC ones");
 
-static SafetyHookMid SetHudElemEnumHook{};
-static SafetyHookMid SetShaderHook{};
-
-static void HookHints()
-{
-    auto setEnum = hook::pattern(szSetHudElemEnumPattern);
-    auto setShader = hook::pattern(szSetShaderPattern);
-    if (setEnum.empty() || setShader.empty())
-        return LogWarn("ConsoleHud: hudelem setters not found, script hints and the stopwatch stay the PC ones");
-
-    SetHudElemEnumHook = safetyhook::create_mid(setEnum.get_first(), SetHudElemEnum_Hook);
-    SetShaderHook = safetyhook::create_mid(setShader.get_first(nSetShaderHook), SetShader_Hook);
+    HudElemCopyHook = safetyhook::create_mid(pattern.get_first(nAfterHudElemCopy), HudElemCopy_Hook);
 }
 
 class ConsoleHud
@@ -427,7 +534,8 @@ public:
         {
             HookHudLoad();
             FindFontSizes();
-            HookHints();
+            FindFriendText();
+            HookHudElems();
         };
 
         OverlordFix::onIniFileChange() += []()
