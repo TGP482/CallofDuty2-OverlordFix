@@ -8,7 +8,7 @@ The latest version of [Call of Duty 2: Overlord Fix](https://github.com/TGP482/C
 
 ### Game Setup
 - After downloading Call of Duty 2: Overlord Fix, extract the contents to your Call of Duty 2 directory and overwrite all existing files when prompted.
-- You can adjust the mod settings through the Settings overlay, which is opened with <kbd>F10</kbd> by default.
+- You can adjust the mod settings inside the in-game options menu whilst the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default.
 
 > [!NOTE]
 > Linux / Steam Deck will need the following command to launch the game:
@@ -29,9 +29,9 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
-- **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x.
+- **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x, to the game's own Anti-aliasing option.
 - **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
-- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
+- **Anisotropic Filtering** - Added 2x, 4x, 8x and 16x anisotropic filtering to the game's own Texture Filter option.
 - **Console Gamma** - Uses the Xbox 360 gamma curve, either the Call of Duty 2 or the darker Call of Duty Classic one.
 - **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
 - **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.

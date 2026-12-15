@@ -19,6 +19,7 @@ export struct Dvar
         bool bValue;
         int32_t nValue;
         float fValue;
+        const char* szValue;
     };                   // 0x08
 };
 
@@ -195,6 +196,23 @@ export Dvar* FindDvar(const char* szName)
     return pDvar && pDvar->nType != nStringType ? pDvar : nullptr;
 }
 
+// Dvar_SetFromStringByName from its start. It makes a string dvar for a name that has none yet.
+static constexpr auto szSetFromStringPattern =
+    "56 8B 74 24 08 56 E8 ? ? ? ? 83 C4 04 85 C0 75 15 8B 44 24 0C 68 00 40 00 00 50 56 E8";
+
+using SetFromString_t = void(__cdecl*)(const char* szName, const char* szText);
+static SetFromString_t SetFromString = nullptr;
+
+// Main thread only. Null when the engine call was not found.
+export Dvar* SetDvarText(const char* szName, const char* szText)
+{
+    if (!SetFromString || !FindVar)
+        return nullptr;
+
+    SetFromString(szName, szText);
+    return FindVar(szName);
+}
+
 // Runs fn now if the dvar exists, and again whenever the engine registers it.
 export void WatchDvar(std::string name, std::function<void(Dvar*)> fn)
 {
@@ -289,6 +307,10 @@ public:
             auto addText = hook::pattern(szAddTextPattern);
             if (!addText.empty())
                 pAddText = addText.get_first();
+
+            auto setFromString = hook::pattern(szSetFromStringPattern);
+            if (!setFromString.empty())
+                SetFromString = reinterpret_cast<SetFromString_t>(setFromString.get_first());
 
             CallbackHandler::RegisterCallback(L"gfx_d3d_x86_s.dll", HookRenderer);
         };

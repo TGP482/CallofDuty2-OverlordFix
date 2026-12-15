@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <atomic>
+#include <cctype>
 #include <format>
 #include <d3d9.h>
 #include <imgui.h>
@@ -18,13 +19,13 @@ import settings;
 
 static constexpr int nToggleKey = VK_F10;
 
-struct Option
+export struct Option
 {
     float fValue;
     const char* szLabel;
 };
 
-struct PanelRow
+export struct PanelRow
 {
     const char* szHeading;
     const char* szLabel;
@@ -46,7 +47,7 @@ static std::vector<Option> Numbers(std::initializer_list<float> values)
 }
 
 // Counted in whole steps, so 0.1 steps do not drift.
-static std::vector<Option> Range(float fFirst, float fLast, float fStep)
+export std::vector<Option> Range(float fFirst, float fLast, float fStep)
 {
     std::vector<Option> options;
     const auto nSteps = static_cast<int>(std::lround((fLast - fFirst) / fStep));
@@ -58,74 +59,74 @@ static std::vector<Option> Range(float fFirst, float fLast, float fStep)
 static std::vector<Option> FrameRates()
 {
     auto options = Numbers({ 30, 60, 75, 90, 100, 120, 144, 165, 240, 360 });
-    options.insert(options.begin(), { { 0, "UNLOCKED" }, { 1, "REFRESH RATE" } });
+    options.insert(options.begin(), { { 0, "Unlocked" }, { 1, "Refresh Rate" } });
     return options;
 }
 
 static std::vector<Option> Fovs()
 {
     auto options = Range(1, 160, 1);
-    options[80 - 1].szLabel = "80 (DEFAULT)";
+    options[80 - 1].szLabel = "80 (Default)";
     return options;
 }
 
-static const std::vector<Option> OffOn{ { 0, "OFF" }, { 1, "ON" } };
+static const std::vector<Option> OffOn{ { 0, "Off" }, { 1, "On" } };
 
 // The back buffer, which the render resolution is a percentage of.
 static UINT nOutputW = 0;
 static UINT nOutputH = 0;
 
 // Same names, ranges and defaults as the ini.
-static const std::vector<PanelRow>& SettingsRows()
+export const std::vector<PanelRow>& SettingsRows()
 {
     static const std::vector<PanelRow> rows
     {
-        { "DISPLAY" },
-        { nullptr, "DISPLAY MODE", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
-            { { 1, "FULLSCREEN" }, { 2, "BORDERLESS" }, { 3, "WINDOWED" } }, true },
-        { nullptr, "RENDER RESOLUTION", "Display/InternalResolutionX", PREF_INTERNALRESOLUTIONX, 100,
+        { "Display" },
+        { nullptr, "Display Mode", "Display/DisplayMode", PREF_DISPLAYMODE, 2,
+            { { 1, "Fullscreen" }, { 2, "Borderless" }, { 3, "Windowed" } }, true },
+        { nullptr, "Render Resolution", "Display/InternalResolutionX", PREF_INTERNALRESOLUTIONX, 100,
             Range(20, 200, 5), true, true },
-        { nullptr, "SCALING FILTER", "Display/ScalingFilter", PREF_SCALINGFILTER, 1,
-            { { 0, "POINT" }, { 1, "BILINEAR" } } },
-        { nullptr, "MAX FRAME RATE", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
-        { nullptr, "FPS COUNTER", "Display/FPSCounter", PREF_FPSCOUNTER, 0, OffOn },
-        { nullptr, "CONSOLE HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
-        { nullptr, "HIT INDICATOR", "Display/HitIndicator", PREF_HITINDICATOR, 1, OffOn },
-        { "GRAPHICS" },
-        { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } }, true },
+        { nullptr, "Scaling Filter", "Display/ScalingFilter", PREF_SCALINGFILTER, 1,
+            { { 0, "Point" }, { 1, "Bilinear" } } },
+        { nullptr, "Max Frame Rate", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
+        { nullptr, "FPS Counter", "Display/FPSCounter", PREF_FPSCOUNTER, 0, OffOn },
+        { nullptr, "Console HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
+        { nullptr, "Hit Indicator", "Display/HitIndicator", PREF_HITINDICATOR, 1, OffOn },
+        { "Graphics" },
+        { nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0, { { 0, "Off" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" } }, true },
         { nullptr, "SMAA", "Graphics/SMAA", PREF_SMAA, 0, OffOn },
-        { nullptr, "ANISOTROPIC FILTERING", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
-            { { 0, "OFF" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" }, { 16, "16X" } } },
-        { nullptr, "CONSOLE GAMMA", "Graphics/ConsoleGamma", PREF_CONSOLEGAMMA, 0,
-            { { 0, "OFF" }, { 1, "CALL OF DUTY 2" }, { 2, "CALL OF DUTY CLASSIC" } } },
-        { nullptr, "AMBIENT OCCLUSION", "Graphics/SSAO", PREF_SSAO, 0, { { 0, "OFF" }, { 1, "SSAO" } }, true },
-        { nullptr, "DRAW DISTANCE", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
-            { { 1, "1X (DEFAULT)" }, { 2, "2X" }, { 4, "4X" }, { 8, "8X" } } },
-        { nullptr, "OBJECTIVE GLOW", "Graphics/ObjectiveGlow", PREF_OBJECTIVEGLOW, 1, OffOn },
-        { "FIELD OF VIEW" },
-        { nullptr, "FIELD OF VIEW", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
-        { nullptr, "VIEWMODEL FIELD OF VIEW", "FieldOfView/ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, 80,
+        { nullptr, "Anisotropic Filtering", "Graphics/AnisotropicFiltering", PREF_ANISOTROPICFILTERING, 16,
+            { { 0, "Off" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" }, { 16, "16x" } } },
+        { nullptr, "Console Gamma", "Graphics/ConsoleGamma", PREF_CONSOLEGAMMA, 0,
+            { { 0, "Off" }, { 1, "Call of Duty 2" }, { 2, "Call of Duty Classic" } } },
+        { nullptr, "Ambient Occlusion", "Graphics/SSAO", PREF_SSAO, 0, { { 0, "Off" }, { 1, "SSAO" } }, true },
+        { nullptr, "Draw Distance", "Graphics/DrawDistance", PREF_DRAWDISTANCE, 1,
+            { { 1, "1x (Default)" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" } } },
+        { nullptr, "Objective Glow", "Graphics/ObjectiveGlow", PREF_OBJECTIVEGLOW, 1, OffOn },
+        { "Field of View" },
+        { nullptr, "Field of View", "FieldOfView/FieldOfView", PREF_FIELDOFVIEW, 80, Fovs() },
+        { nullptr, "Viewmodel Field of View", "FieldOfView/ViewmodelFieldOfView", PREF_VIEWMODELFIELDOFVIEW, 80,
             Fovs() },
-        { "GENERAL" },
-        { nullptr, "SKIP INTRO", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
-        { nullptr, "PAUSE ON FOCUS LOSS", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
+        { "General" },
+        { nullptr, "Skip Intro", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
+        { nullptr, "Pause On Focus Loss", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
     };
 
     return rows;
 }
 
-static const std::vector<PanelRow>& ControllerRows()
+export const std::vector<PanelRow>& ControllerRows()
 {
     static const std::vector<PanelRow> rows
     {
-        { "GENERAL" },
-        { nullptr, "STICK LAYOUT", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
-            { { 0, "DEFAULT" }, { 1, "SOUTHPAW" } } },
-        { nullptr, "LOOK SENSITIVITY", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
-        { nullptr, "INVERT X AXIS", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
-        { nullptr, "INVERT Y AXIS", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
-        { nullptr, "VIBRATION STRENGTH", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
-        { nullptr, "AIM ASSIST", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
+        { "General" },
+        { nullptr, "Stick Layout", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
+            { { 0, "Default" }, { 1, "Southpaw" } } },
+        { nullptr, "Look Sensitivity", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
+        { nullptr, "Invert X Axis", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
+        { nullptr, "Invert Y Axis", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },
+        { nullptr, "Vibration Strength", "Controller/Vibration", PREF_VIBRATION, 100, Range(0, 200, 10) },
+        { nullptr, "Aim Assist", "Controller/AimAssist", PREF_AIMASSIST, 1, OffOn },
     };
 
     return rows;
@@ -146,7 +147,7 @@ static float ScalePercent()
     return static_cast<float>(std::lround(nX * 100.0 / nOutputW));
 }
 
-static float RowValue(const PanelRow& row)
+export float RowValue(const PanelRow& row)
 {
     return row.bRenderScale ? ScalePercent() : OverlordFixSettings.GetNumber(row.pref);
 }
@@ -159,19 +160,22 @@ static std::map<std::string, std::string> ScaleValues(int32_t nPercent)
     return { { "Display/InternalResolutionX", szX }, { "Display/InternalResolutionY", szY } };
 }
 
-// The option nearest the current value, so a hand edited ini still lands on a step.
-static size_t CurrentIndex(const PanelRow& row)
+// So a hand edited ini still lands on a step.
+export size_t NearestOption(const std::vector<Option>& options, float fValue)
 {
-    const auto fValue = RowValue(row);
     size_t nBest = 0;
-
-    for (size_t i = 1; i < row.options.size(); i++)
+    for (size_t i = 1; i < options.size(); i++)
     {
-        if (std::abs(row.options[i].fValue - fValue) < std::abs(row.options[nBest].fValue - fValue))
+        if (std::abs(options[i].fValue - fValue) < std::abs(options[nBest].fValue - fValue))
             nBest = i;
     }
 
     return nBest;
+}
+
+static size_t CurrentIndex(const PanelRow& row)
+{
+    return NearestOption(row.options, RowValue(row));
 }
 
 static std::string ValueText(const PanelRow& row)
@@ -189,19 +193,27 @@ static std::string ValueText(const PanelRow& row)
 // Set by a change the renderer only picks up on vid_restart, until Apply runs it.
 static bool bRestartPending = false;
 
-// Steps wrap round at either end.
-static void StepRow(const PanelRow& row, int nStep)
+export bool IsRestartPending()
 {
-    const auto nCount = static_cast<int>(row.options.size());
-    const auto nIndex = ((static_cast<int>(CurrentIndex(row)) + nStep) % nCount + nCount) % nCount;
-    const auto fValue = row.options[nIndex].fValue;
+    return bRestartPending;
+}
 
+export void SaveRow(const PanelRow& row, float fValue)
+{
     if (row.bRenderScale)
         SaveIniValues(ScaleValues(static_cast<int32_t>(fValue)));
     else
         SaveIniValues({ { row.szKey, std::format("{:g}", fValue) } });
 
     bRestartPending |= row.bRestart;
+}
+
+// Steps wrap round at either end.
+static void StepRow(const PanelRow& row, int nStep)
+{
+    const auto nCount = static_cast<int>(row.options.size());
+    const auto nIndex = ((static_cast<int>(CurrentIndex(row)) + nStep) % nCount + nCount) % nCount;
+    SaveRow(row, row.options[nIndex].fValue);
 }
 
 static void RestoreDefaults(const std::vector<PanelRow>& rows)
@@ -498,17 +510,27 @@ static int OptionRow(const char* szLabel, const char* szValue)
     return nStep;
 }
 
+// The panel is all capitals, the game's own menu is not.
+static std::string Upper(std::string text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c)
+    {
+        return static_cast<char>(std::toupper(c));
+    });
+    return text;
+}
+
 static void DrawRows(const std::vector<PanelRow>& rows)
 {
     for (const auto& row : rows)
     {
         if (row.szHeading)
         {
-            Section(row.szHeading);
+            Section(Upper(row.szHeading).c_str());
             continue;
         }
 
-        const auto nStep = OptionRow(row.szLabel, ValueText(row).c_str());
+        const auto nStep = OptionRow(Upper(row.szLabel).c_str(), Upper(ValueText(row)).c_str());
         if (nStep != 0)
             StepRow(row, nStep);
     }
@@ -766,6 +788,12 @@ public:
         OverlordFix::onPresentEvent() += []()
         {
             Render();
+        };
+
+        // vid_restart loads the renderer again, wherever it was asked for.
+        OverlordFix::onRendererLoadEvent() += []()
+        {
+            bRestartPending = false;
         };
 
         // Its vertex and index buffers live in the default pool.

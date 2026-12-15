@@ -1,0 +1,506 @@
+module;
+
+#include <common.hxx>
+#include <cstdlib>
+#include <format>
+#include <optional>
+
+export module settingsmenu;
+
+import common;
+import engine;
+import logging;
+import settings;
+import settingspanel;
+
+// The F10 panel's settings in the game's own options menu, as a section under System. MSAA and anisotropic
+// filtering go on the stock Graphics page instead, as more choices on the rows it has. The menu files are
+// edited on their way to the engine's precompiler, so none ship with the fix. Single player only.
+
+// LoadScriptFile from its start: the name on the stack, the script back in EAX.
+static constexpr auto szLoadScriptFilePattern = "83 EC 44 55 8B 6C 24 4C 56 57 55 68";
+
+// LoadScriptMemory from its start: the length in ECX, the name in EAX, the text on the stack.
+static constexpr auto szLoadScriptMemoryPattern = "53 56 8B F1 57 8D 9E B1 04 00 00 8B F8 E8";
+
+// FreeScript past the padding ahead of it, which sets it apart from its inlined copies: the script in ESI.
+static constexpr auto szFreeScriptPattern = "CC 8B 46 70 85 C0 74 17 8B 48 FC 83 C0 FC 81 F9 78 56 34 12";
+static constexpr ptrdiff_t nFreeScript = 1;
+
+static constexpr ptrdiff_t nScriptText = 0x40;
+
+static constexpr auto szRestartDvar = "ovf_restart";
+
+// The engine drops the whole file over a dvarFloatList with more.
+static constexpr size_t nMaxChoices = 31;
+
+// The section starts under Reset System Defaults, and Back moves down to make room for it.
+static constexpr int32_t nSectionY = 303;
+static constexpr int32_t nFirstLinkY = nSectionY + 14;
+static constexpr int32_t nLinkStep = 13;
+static constexpr auto szBackRect = "rect 385 380";
+static constexpr auto szBackRectMoved = "rect 385 390";
+
+// The dvar a menu list reads and writes. The fix and the list only meet there.
+struct MenuList
+{
+    std::string szDvar;
+    Dvar* pDvar = nullptr;
+    float fValue = 0.0f;
+    float fShown = 0.0f;
+};
+
+struct MenuRow
+{
+    const PanelRow* pRow;
+    std::vector<Option> options;
+    MenuList list;
+};
+
+struct MenuPage
+{
+    std::string szMenu;
+    const char* szTitle;
+    std::vector<MenuRow> rows;
+};
+
+static std::string Number(float fValue)
+{
+    return std::format("{:g}", fValue);
+}
+
+static float ToFloat(const std::string& szText)
+{
+    return std::strtof(szText.c_str(), nullptr);
+}
+
+// The panel's options, in coarser steps where they run past what a menu list holds.
+static std::vector<Option> MenuOptions(const PanelRow& row)
+{
+    if (row.options.size() < nMaxChoices)
+        return row.options;
+
+    switch (row.pref)
+    {
+    case PREF_INTERNALRESOLUTIONX:
+        return Range(50, 200, 5);
+    case PREF_LOOKSENSITIVITY:
+        return Range(1, 20, 1);
+    default:
+        return Range(60, 120, 5);
+    }
+}
+
+// A value between the steps still gets its place in the list, or the menu would show the nearest one.
+static void EnsureOption(MenuRow& row)
+{
+    if (row.options.size() == nMaxChoices)
+        return;
+
+    const auto fValue = RowValue(*row.pRow);
+    const auto AtOrPast = [fValue](const Option& option) { return option.fValue > fValue - 0.001f; };
+    const auto it = std::find_if(row.options.begin(), row.options.end(), AtOrPast);
+    if (it == row.options.end() || it->fValue > fValue + 0.001f)
+        row.options.insert(it, { fValue, nullptr });
+}
+
+static MenuRow MakeRow(const PanelRow& row)
+{
+    const std::string szKey = row.szKey;
+    return { &row, MenuOptions(row), { "ovf_" + szKey.substr(szKey.find('/') + 1) } };
+}
+
+// The stock Anti-aliasing list with 8x, on the panel's MSAA setting.
+static MenuRow& Antialiasing()
+{
+    static auto row = []()
+    {
+        const auto& rows = SettingsRows();
+        auto msaa = MakeRow(*std::find_if(rows.begin(), rows.end(), [](const auto& r) { return r.pref == PREF_MSAA; }));
+        msaa.options = { { 0, "@MENU_OFF" }, { 2, "@MENU_2X" }, { 4, "@MENU_4X" }, { 8, "8x" } };
+        return msaa;
+    }();
+    return row;
+}
+
+// The stock Texture Filter list, its Anisotropic split into the levels. From 2 up the value is the level.
+static constexpr float fBilinear = 0.0f;
+static constexpr float fTrilinear = 1.0f;
+static const std::vector<Option> TextureFilters
+{
+    { fBilinear, "@MENU_BILINEAR" }, { fTrilinear, "@MENU_TRILINEAR" }, { 2, "Anisotropic 2x" },
+    { 4, "Anisotropic 4x" }, { 8, "Anisotropic 8x" }, { 16, "Anisotropic 16x" },
+};
+static MenuList TextureFilterList{ "ovf_TextureFilter" };
+
+static bool IsOnGraphicsPage(const PanelRow& row)
+{
+    return row.pref == PREF_MSAA || row.pref == PREF_ANISOTROPICFILTERING;
+}
+
+// One page for each heading of the panel's settings, and the controller ones ahead of General.
+static std::vector<MenuPage> MakePages()
+{
+    std::vector<MenuPage> pages;
+    for (const auto& row : SettingsRows())
+    {
+        if (row.szHeading)
+            pages.push_back({ "", row.szHeading });
+        else if (!IsOnGraphicsPage(row))
+            pages.back().rows.push_back(MakeRow(row));
+    }
+
+    MenuPage controller{ "", "Controller" };
+    for (const auto& row : ControllerRows())
+    {
+        if (!row.szHeading)
+            controller.rows.push_back(MakeRow(row));
+    }
+    pages.insert(pages.end() - 1, std::move(controller));
+
+    for (size_t i = 0; i < pages.size(); i++)
+        pages[i].szMenu = std::format("overlordfix_{}", i);
+    return pages;
+}
+
+static std::vector<MenuPage>& Pages()
+{
+    static auto pages = MakePages();
+    return pages;
+}
+
+static std::string ListKeywords(const MenuList& list, const std::vector<Option>& options, const char* szUnit = "")
+{
+    auto s = std::format("dvar \"{}\" dvarFloatList {{", list.szDvar);
+    for (const auto& [fValue, szLabel] : options)
+        s += std::format(" \"{}\" {}", szLabel ? szLabel : Number(fValue) + szUnit, Number(fValue));
+    return s + " }";
+}
+
+// A rect has to end its line: the parser takes whatever follows it there for the alignment.
+static constexpr auto szRowStyle =
+    "origin OPTIONS_ITEM_ORIGIN textstyle OPTIONS_ITEM_TEXT_STYLE textalign OPTIONS_ITEM_ALIGN "
+    "textaligny OPTIONS_ITEM_ALIGN_Y textscale OPTIONS_CONTROL_TXTSCALE style WINDOW_STYLE_FILLED "
+    "backcolor OPTIONS_CONTROL_BACKCOLOR forecolor OPTIONS_CONTROL_FORECOLOR visible 1";
+
+// Label and value are items of their own, as on the stock pages.
+static std::string RowItems(const MenuRow& row, int32_t nY)
+{
+    auto s = std::format("itemDef {{ name ovf_label type ITEM_TYPE_BUTTON text \"{}\" rect 0 {} 1 13\n"
+        "textalignx OPTIONS_ITEM_ALIGN_X {} decoration }}\n", row.pRow->szLabel, nY, szRowStyle);
+
+    s += std::format("itemDef {{ name ovf_value type ITEM_TYPE_MULTI text \" \" {} "
+        "rect 0 {} OPTIONS_BIND_SIZE\ntextalignx OPTIONS_BIND_ALIGN_X {} mouseEnter {{ play \"mouse_over\"; }} "
+        "action {{ play \"mouse_click\"; }} }}\n",
+        ListKeywords(row.list, row.options, row.pRow->bRenderScale ? "%" : ""), nY, szRowStyle);
+    return s;
+}
+
+// Shown while a changed setting waits for vid_restart. As on the stock graphics page, not while the player is dead.
+static std::string ApplyItem()
+{
+    return std::format(R"(itemDef {{ name ovf_apply text "@MENU_APPLY" type ITEM_TYPE_BUTTON textscale .35
+style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect 90 220 100 20
+origin OPTIONS_ITEM_ORIGIN textalign 1 textalignx 50 textaligny 14
+forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 1
+dvarTest "{}" showDvar {{ "1" }} mouseEnter {{ play "mouse_over"; }}
+action {{ play "mouse_click"; execOnDvarIntValue g_reloading 0 "vid_restart"; }} }}
+)", szRestartDvar);
+}
+
+static std::string PageMenu(const MenuPage& page)
+{
+    auto s = std::format(R"(menuDef {{ name {} fullScreen 0 rect OPTIONS_WINDOW_POS OPTIONS_WINDOW_SIZE
+focusColor GLOBAL_FOCUSED_COLOR soundloop ""
+onOpen {{ setdvar ui_background_gradient_show "1"; }}
+onESC {{ close options_menu; }}
+itemDef {{ type ITEM_TYPE_TEXT origin HEADER_ORIGIN forecolor 1 1 1 1 text "{}" textfont UI_FONT_NORMAL
+textscale HEADER_SIZE visible 1 decoration }}
+)", page.szMenu, page.szTitle);
+
+    int32_t nY = 0;
+    for (const auto& row : page.rows)
+    {
+        s += RowItems(row, nY);
+        nY += 15;
+    }
+
+    return s + ApplyItem() + "}\n";
+}
+
+static std::string CloseOurs()
+{
+    std::string s;
+    for (const auto& page : Pages())
+        s += std::format(" close {};", page.szMenu);
+    return s;
+}
+
+// The same list the stock links close.
+static constexpr auto szCloseStock =
+    "close options_look; close options_move; close options_shoot; close options_misc; close options_graphics; "
+    "close options_sound; close options_game; close options_view; close options_defaults; close options_driverinfo; "
+    "close options_credits; close options_multi; close options_graphics_defaults; close options_graphics_texture; "
+    "close options_control_defaults;";
+
+static constexpr auto szLinkStyle =
+    "type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle TEXT_ON_BG_STYLE textalign 0 textalignx 0 "
+    "textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL";
+
+static std::string SectionItems()
+{
+    auto s = std::format("itemDef {{ name ovf_section text \"Overlord Fix Settings\" rect 385 {} 130 13\n"
+        "textscale .35 {} decoration }}\n", nSectionY, szLinkStyle);
+
+    auto nY = nFirstLinkY;
+    for (const auto& page : Pages())
+    {
+        s += std::format("itemDef {{ name ovf_link text \"{}\" rect 400 {} 130 13\ntextscale .3 {} "
+            "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {}{} open {}; }} }}\n",
+            page.szTitle, nY, szLinkStyle, szCloseStock, CloseOurs(), page.szMenu);
+        nY += nLinkStep;
+    }
+    return s;
+}
+
+// Every stock link and the menu itself close the credits page, so our pages close alongside it.
+static void CloseWithStock(std::string& s)
+{
+    static constexpr std::string_view szAnchor = "close options_credits;";
+    const auto szCloses = CloseOurs();
+    for (auto n = s.find(szAnchor); n != std::string::npos; n = s.find(szAnchor, n + szAnchor.size()))
+        s.insert(n + szAnchor.size(), szCloses);
+}
+
+static bool PatchOptions(std::string& s)
+{
+    CloseWithStock(s);
+
+    const auto nBackText = s.find("\"@MENU_BACK\"");
+    const auto nBackItem = nBackText == std::string::npos ? nBackText : s.rfind("itemDef", nBackText);
+    const auto nBackRect = nBackItem == std::string::npos ? nBackItem : s.find(szBackRect, nBackItem);
+    if (nBackRect == std::string::npos)
+        return false;
+
+    std::string szPages;
+    for (auto& page : Pages())
+    {
+        for (auto& row : page.rows)
+        {
+            row.options = MenuOptions(*row.pRow);
+            EnsureOption(row);
+        }
+        szPages += PageMenu(page);
+    }
+
+    // Back to front, so the earlier positions hold.
+    s.insert(s.rfind('}'), szPages);
+    s.replace(nBackRect, std::strlen(szBackRect), szBackRectMoved);
+    s.insert(nBackItem, SectionItems());
+    return true;
+}
+
+// Puts our dvar and choices where the stock ones are, from the dvar keyword to the end of its list.
+static bool ReplaceList(std::string& s, std::string_view szStockDvar, const std::string& szKeywords)
+{
+    const auto nStart = s.find(szStockDvar);
+    const auto nEnd = nStart == std::string::npos ? nStart : s.find('}', nStart);
+    if (nEnd == std::string::npos)
+        return false;
+
+    s.replace(nStart, nEnd + 1 - nStart, szKeywords);
+    return true;
+}
+
+static bool PatchGraphics(std::string& s)
+{
+    return ReplaceList(s, "dvar \"ui_r_aasamples\"", ListKeywords(Antialiasing().list, Antialiasing().options)) &&
+        ReplaceList(s, "dvar \"ui_r_texturemode\"", ListKeywords(TextureFilterList, TextureFilters));
+}
+
+// A patch returns false when a mod's own file has no place for it, and the file stays as it was.
+struct MenuFile
+{
+    const char* szName;
+    bool (*Patch)(std::string& s);
+};
+
+static constexpr MenuFile aMenuFiles[]
+{
+    { "ui/options.menu", PatchOptions },
+    { "ui/options_graphics.menu", PatchGraphics },
+};
+
+static void* pLoadScriptMemory = nullptr;
+static void* pFreeScript = nullptr;
+
+static uint8_t* ScriptFromText(const std::string& text, const char* szName)
+{
+    auto* pFunction = pLoadScriptMemory;
+    const auto* pText = text.c_str();
+    const auto nLength = text.size();
+    uint8_t* pScript = nullptr;
+    __asm
+    {
+        mov ecx, nLength
+        mov eax, szName
+        push pText
+        call pFunction
+        add esp, 4
+        mov pScript, eax
+    }
+    return pScript;
+}
+
+static void FreeScript(uint8_t* pScript)
+{
+    auto* pFunction = pFreeScript;
+    __asm
+    {
+        push esi
+        mov esi, pScript
+        call pFunction
+        pop esi
+    }
+}
+
+static SafetyHookInline LoadScriptFileHook{};
+
+static uint8_t* __cdecl LoadScriptFile_Hook(const char* szName)
+{
+    auto* pScript = LoadScriptFileHook.ccall<uint8_t*>(szName);
+    const auto IsNamed = [szName](const MenuFile& file) { return _stricmp(szName, file.szName) == 0; };
+    const auto* pFile = std::find_if(std::begin(aMenuFiles), std::end(aMenuFiles), IsNamed);
+    if (!pScript || pFile == std::end(aMenuFiles))
+        return pScript;
+
+    // Comments are already out of it.
+    std::string text = *reinterpret_cast<const char**>(pScript + nScriptText);
+    if (!pFile->Patch(text))
+    {
+        LogWarn("SettingsMenu: {} is not laid out as the stock one, left as it is", szName);
+        return pScript;
+    }
+
+    FreeScript(pScript);
+    return ScriptFromText(text, szName);
+}
+
+// A menu list only writes its dvar, so a value that moved was picked by the player.
+static std::optional<float> PickedValue(const MenuList& list)
+{
+    if (!list.pDvar)
+        return std::nullopt;
+
+    const auto fDvar = std::strtof(list.pDvar->szValue, nullptr);
+    return fDvar != list.fShown ? std::optional(fDvar) : std::nullopt;
+}
+
+// After a pick it always writes, as the setting may have refused the value.
+static void ShowValue(MenuList& list, float fValue, bool bPicked)
+{
+    if (list.pDvar && !bPicked && fValue == list.fValue)
+        return;
+
+    const auto szShown = Number(fValue);
+    list.fValue = fValue;
+    list.fShown = ToFloat(szShown);
+    list.pDvar = SetDvarText(list.szDvar.c_str(), szShown.c_str());
+}
+
+// Any value not picked here follows the setting, which the panel and the ini change too.
+static void SyncRow(MenuRow& row)
+{
+    const auto fPicked = PickedValue(row.list);
+    if (fPicked)
+        SaveRow(*row.pRow, *fPicked);
+
+    const auto nOption = NearestOption(row.options, RowValue(*row.pRow));
+    ShowValue(row.list, row.options[nOption].fValue, fPicked.has_value());
+}
+
+// r_textureMode in the renderer's order. The anisotropic level only counts in the last one.
+static constexpr int32_t nModeTrilinear = 3;
+static constexpr int32_t nModeAnisotropic = 4;
+static const Dvar* pTextureMode = nullptr;
+
+static float TextureFilter()
+{
+    const auto nLevel = OverlordFixSettings.GetInt(PREF_ANISOTROPICFILTERING);
+    if (pTextureMode->nValue == nModeAnisotropic && nLevel >= 2)
+        return static_cast<float>(nLevel);
+    return pTextureMode->nValue >= nModeTrilinear ? fTrilinear : fBilinear;
+}
+
+static void SetTextureFilter(float fFilter)
+{
+    const auto* szMode = "anisotropic";
+    if (fFilter == fBilinear)
+        szMode = "bilinear";
+    else if (fFilter == fTrilinear)
+        szMode = "trilinear";
+    else
+        SaveIniValues({ { "Graphics/AnisotropicFiltering", Number(fFilter) } });
+
+    SetDvarText("r_textureMode", szMode);
+    // The page's Apply copies this one back over it.
+    SetDvarText("ui_r_texturemode", szMode);
+}
+
+static void SyncTextureFilter()
+{
+    if (!pTextureMode)
+        return;
+
+    const auto fPicked = PickedValue(TextureFilterList);
+    if (fPicked)
+        SetTextureFilter(*fPicked);
+
+    const auto nOption = NearestOption(TextureFilters, TextureFilter());
+    ShowValue(TextureFilterList, TextureFilters[nOption].fValue, fPicked.has_value());
+}
+
+static void Update()
+{
+    for (auto& page : Pages())
+    {
+        for (auto& row : page.rows)
+            SyncRow(row);
+    }
+
+    SyncRow(Antialiasing());
+    SyncTextureFilter();
+
+    static bool bShown = true;
+    if (bShown != IsRestartPending())
+    {
+        bShown = !bShown;
+        SetDvarText(szRestartDvar, bShown ? "1" : "0");
+    }
+}
+
+class SettingsMenu
+{
+public:
+    SettingsMenu()
+    {
+        WatchDvar("r_textureMode", [](Dvar* pDvar)
+        {
+            pTextureMode = pDvar;
+        });
+
+        OverlordFix::onInitEvent() += []()
+        {
+            auto loadScriptFile = hook::pattern(szLoadScriptFilePattern);
+            auto loadScriptMemory = hook::pattern(szLoadScriptMemoryPattern);
+            auto freeScript = hook::pattern(szFreeScriptPattern);
+            if (loadScriptFile.empty() || loadScriptMemory.empty() || freeScript.empty())
+                return LogWarn("SettingsMenu: menu loader not found, options menu left stock");
+
+            pLoadScriptMemory = loadScriptMemory.get_first();
+            pFreeScript = freeScript.get_first(nFreeScript);
+            LoadScriptFileHook = safetyhook::create_inline(loadScriptFile.get_first(), LoadScriptFile_Hook);
+            OverlordFix::onOverlayEvent() += Update;
+        };
+    }
+} SettingsMenu;
