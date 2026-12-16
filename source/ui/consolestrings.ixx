@@ -10,9 +10,9 @@ import engine;
 import settings;
 
 // Lines the Xbox 360 version words differently, as its own localized strings have them. Checkpoint Reached
-// goes with the Console HUD. The pickups say Hold while the pad is in use, as the pad's use is a held reload.
-// The pickups take &&1, filled with the +activate key, as the PC's own lines do. The pregame's click
-// prompts become Press START, which clicks it. English only.
+// goes with the Console HUD, in every language. The pad's lines are English only: the pickups say Hold, as
+// the pad's use is a held reload, and take &&1, filled with the +activate key, as the PC's own lines do.
+// The pregame's click prompts become Press START, which clicks it.
 
 // SEH_StringEd_GetString: the reference in EAX, the text back in EAX. Nothing is pushed yet at its start.
 static constexpr auto szGetStringPattern = "83 EC 20 53 56 33 DB 8B C8 57 C7 44 24 28 0F 00 00 00";
@@ -23,7 +23,6 @@ struct ConsoleString
 {
     const char* szReference;
     const char* szText;
-    bool (*IsWanted)();
 };
 
 static bool IsConsoleHud()
@@ -33,11 +32,10 @@ static bool IsConsoleHud()
 
 static const ConsoleString aStrings[] =
 {
-    { "EXE_GAMESAVED", "Checkpoint Reached", IsConsoleHud },
-    { "PLATFORM_PICKUPNEWWEAPON", "Hold &&1 to pick up", IsPadActive },
-    { "PLATFORM_SWAPWEAPONS", "Hold &&1 to swap for", IsPadActive },
-    { "MENU_CLICK_TO_START_THE_MISSION", "Press START", IsPadActive },
-    { "MENU_CLICK_TO_CONTINUE", "Press START", IsPadActive },
+    { "PLATFORM_PICKUPNEWWEAPON", "Hold &&1 to pick up" },
+    { "PLATFORM_SWAPWEAPONS", "Hold &&1 to swap for" },
+    { "MENU_CLICK_TO_START_THE_MISSION", "Press START" },
+    { "MENU_CLICK_TO_CONTINUE", "Press START" },
 };
 
 static const Dvar* pLanguage = nullptr;
@@ -50,12 +48,22 @@ static __declspec(naked) void ReturnToCaller()
 static void GetString_Hook(SafetyHookContext& ctx)
 {
     const auto* szReference = reinterpret_cast<const char*>(ctx.eax);
-    if (!szReference || !pLanguage || pLanguage->nValue != nLanguageEnglish)
+    if (!szReference)
+        return;
+
+    // The PC ships the 360's line in each language but never uses it, so the lookup goes on with its name.
+    if (IsConsoleHud() && _stricmp(szReference, "EXE_GAMESAVED") == 0)
+    {
+        ctx.eax = reinterpret_cast<uintptr_t>("EXE_CHECKPOINT_REACHED");
+        return;
+    }
+
+    if (!IsPadActive() || !pLanguage || pLanguage->nValue != nLanguageEnglish)
         return;
 
     for (const auto& string : aStrings)
     {
-        if (_stricmp(szReference, string.szReference) != 0 || !string.IsWanted())
+        if (_stricmp(szReference, string.szReference) != 0)
             continue;
 
         ctx.eax = reinterpret_cast<uintptr_t>(string.szText);
