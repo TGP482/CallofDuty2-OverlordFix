@@ -38,6 +38,14 @@ static constexpr auto szSightTracePattern = "A1 ? ? ? ? 81 EC E0 00 00 00 53 55 
 // G_Spawn's load of level.gentities.
 static constexpr auto szEntitiesPattern = "8B 0D ? ? ? ? 8B F0 69 F6 FC 01 00 00 03 F1";
 
+// G_DObjGetWorldTagPos(entity, out) with the tag in ECX, zero when the model has no such tag.
+static constexpr auto szTagPositionPattern = "83 EC 3C 56 8B 74 24 44 0F B7 46 08 66 8B 04 45 ? ? ? ? 66 85 C0 74 1A";
+
+// SL_GetStringOfLen(text, user, length, type), the engine's number for a name.
+static constexpr auto szGetStringPattern = "83 EC 0C 8B 4C 24 10 53 8B 5C 24 1C 55 56 57 8B D3 E8";
+static constexpr uint32_t nStringUserGame = 1;
+static constexpr int32_t nStringType = 6;
+
 // playerState_t, from pm_flags.
 namespace ps
 {
@@ -47,6 +55,7 @@ namespace ps
     constexpr ptrdiff_t nWeaponPosFrac = 0xAC;
     constexpr ptrdiff_t nAmmo = 0x10C;
     constexpr ptrdiff_t nAmmoClip = 0x30C;
+    constexpr ptrdiff_t nMountedEntity = 0x55C;
 
     constexpr uint32_t nFlagOffhand = 0x10;
     constexpr uint32_t nFlagBinoculars = 0x20000;
@@ -81,6 +90,7 @@ namespace ent
     constexpr int32_t nCount = 1024;
 
     constexpr ptrdiff_t nType = 0x00;
+    constexpr ptrdiff_t nWeapon = 0x02;
     constexpr ptrdiff_t nFlags = 0x10;
     constexpr ptrdiff_t nParent = 0x80;
     constexpr ptrdiff_t nLinked = 0xA0;
@@ -96,9 +106,8 @@ namespace ent
     constexpr uint32_t nFlagAimAssist = 0x800;
     constexpr int32_t nNoParent = 0xFFFFFF;
 
-    // Actor_UpdateEyeInformation keeps tag_eye here.
     constexpr ptrdiff_t nActorSentient = 0x04;
-    constexpr ptrdiff_t nActorEye = 0x174;
+    constexpr ptrdiff_t nActorVelocity = 0x230;
     constexpr ptrdiff_t nSentientTeam = 0x04;
     constexpr int32_t nTeamAxis = 1;
 }
@@ -137,7 +146,8 @@ namespace tune
     constexpr float fLockonStrength = 0.6f;
 
     constexpr float fStrafeWidth = 120.0f;
-    constexpr float fStrafeHeight = 90.0f;
+    // aim_strafe_region_height is 90, but the xex scales it by the screen's width.
+    constexpr float fStrafeHeight = 120.0f;
     constexpr float fStrafeStrength = 0.5f;
 
     constexpr float fNonVisibleSeconds = 0.4f;
@@ -151,15 +161,10 @@ namespace tune
     constexpr int32_t nMaxTargets = 64;
 }
 
-// Heights off tag_eye for the 360's tags: j_helmet tops the box, j_neck and j_head are what it traces
-// to, j_spine4 is the far aim point. The PC game keeps only the eye.
-namespace tag
-{
-    constexpr float fHelmet = 4.0f;
-    constexpr float fNeck = -4.0f;
-    constexpr float fSpine4 = -12.0f;
-    constexpr float fUpperBody = -24.0f;
-}
+// How far over the head the box goes without a j_helmet, and how near the crosshair passes a tag to be on it.
+static constexpr float fHelmet = 4.0f;
+static constexpr float fHitRadius = 6.0f;
+static constexpr float fNoHeadHeight = 60.0f;
 
 // Weapon states that keep auto aim from starting: reloading, switching and their kin.
 static constexpr int32_t aBusyWeaponStates[] = { 5, 6, 7, 8, 9 };
@@ -168,7 +173,6 @@ static constexpr uint32_t nSightMask = 0x280C023;
 static constexpr float fFarTrace = 8192.0f;
 static constexpr float fPi = 3.14159265f;
 static constexpr float fDegToRad = fPi / 180.0f;
-static constexpr float fVelocityLerp = 8.0f;
 
 // The axes are -1 to 1, positive turning down and left like the view angles.
 export struct AimInput
@@ -232,6 +236,8 @@ struct EngineState
     float* pViewOrigin;
     uint8_t** ppEntities;
     void* pSightTrace;
+    void* pTagPosition;
+    void* pGetString;
 };
 
 static EngineState game{};
@@ -289,7 +295,7 @@ struct AimTarget
     Vec3 mins;
     Vec3 maxs;
     Vec3 velocity;
-    Vec3 aimOffset;
+    Vec3 aimPoint;
 };
 
 // Projected onto the screen, with the regions it falls in.
@@ -299,27 +305,38 @@ struct ScreenTarget
     float aRect[4];
     float fCrosshairDistance;
     float fCentreArea;
-    Vec3 aimPoint;
     bool bSlowdown;
     bool bAutoAim;
     bool bLockon;
     bool bStrafe;
 };
 
-struct TargetMemory
+// When each entity was last in sight, negative when it is not a target.
+static std::array<double, ent::nCount> aLastSeen = []()
 {
-    double fLastSeen = -1.0;
-    Vec3 lastOrigin{};
-    Vec3 velocity{};
-};
-
-static std::array<TargetMemory, ent::nCount> aMemory{};
+    std::array<double, ent::nCount> aTimes{};
+    aTimes.fill(-1.0);
+    return aTimes;
+}();
 static std::vector<AimTarget> aTargets;
 static std::vector<ScreenTarget> aScreenTargets;
 static double fClock = 0.0;
 
+static bool IsMounted()
+{
+    return (Field<uint32_t>(game.pPmFlags, ps::nWeaponFlags) & ps::nWeaponFlagsMounted) != 0;
+}
+
+// A mounted gun counts instead of the one being carried.
 static uint8_t* WeaponDef()
 {
+    if (IsMounted())
+    {
+        const auto nEntity = Field<int32_t>(game.pPmFlags, ps::nMountedEntity);
+        const auto nMounted = Field<uint8_t>(*game.ppEntities + nEntity * ent::nSize, ent::nWeapon);
+        return nMounted ? game.ppWeaponDefs[nMounted] : nullptr;
+    }
+
     const auto nFlags = *game.pPmFlags;
     if (nFlags & ps::nFlagBinoculars)
         return nullptr;
@@ -359,19 +376,63 @@ static const uint8_t* Actor(const uint8_t* pEntity)
     return bActor ? Field<uint8_t*>(pEntity, ent::nActor) : nullptr;
 }
 
-// Eye height over the origin; the eye is only filled in once the actor has looked around.
-static float EyeHeight(const uint8_t* pEntity)
+// The engine's numbers for the tags the 360 aims by, looked up each frame: they change with the level.
+struct AimTags
 {
-    const auto* pActor = Actor(pEntity);
-    const auto fEye = pActor ? Field<Vec3>(pActor, ent::nActorEye).z - Origin(pEntity).z : 0.0f;
-    return fEye > 0.0f && fEye < 80.0f ? fEye : 60.0f;
+    uint32_t nHead;
+    uint32_t nNeck;
+    uint32_t nSpine4;
+    uint32_t nHelmet;
+};
+
+static AimTags tags{};
+
+template<size_t N>
+static uint32_t TagNumber(const char (&szTag)[N])
+{
+    using GetString_t = uint16_t(__cdecl*)(const char*, uint32_t, uint32_t, int32_t);
+    return reinterpret_cast<GetString_t>(game.pGetString)(szTag, nStringUserGame, N, nStringType);
 }
 
-static Vec3 TagPoint(const uint8_t* pEntity, float fBelowEye)
+static void UpdateTags()
 {
-    auto point = Origin(pEntity);
-    point.z += EyeHeight(pEntity) + fBelowEye;
-    return point;
+    tags = { TagNumber("j_head"), TagNumber("j_neck"), TagNumber("j_spine4"), TagNumber("j_helmet") };
+}
+
+static std::optional<Vec3> TagPosition(const uint8_t* pEntity, uint32_t nTag)
+{
+    auto* pFunction = game.pTagPosition;
+    Vec3 point{};
+    auto* pPoint = &point;
+    int32_t nFound = 0;
+    __asm
+    {
+        mov ecx, nTag
+        push pPoint
+        push pEntity
+        call pFunction
+        add esp, 8
+        mov nFound, eax
+    }
+    return nFound ? std::optional(point) : std::nullopt;
+}
+
+// Where an AI's tags are now, so every stance counts.
+struct Body
+{
+    Vec3 head;
+    Vec3 neck;
+    Vec3 chest;
+    Vec3 helmet;
+};
+
+static Body ReadBody(const uint8_t* pEntity)
+{
+    const auto head = TagPosition(pEntity, tags.nHead).value_or(Add(Origin(pEntity), { 0.0f, 0.0f, fNoHeadHeight }));
+    const auto neck = TagPosition(pEntity, tags.nNeck).value_or(head);
+    const auto chest = TagPosition(pEntity, tags.nSpine4).value_or(neck);
+    const auto helmet = TagPosition(pEntity, tags.nHelmet).value_or(Add(head, { 0.0f, 0.0f, fHelmet }));
+    return { head, neck, chest, helmet };
 }
 
 static bool IsLiveAxisActor(const uint8_t* pEntity)
@@ -399,12 +460,12 @@ static bool IsValidTarget(const uint8_t* pEntity, const View& view)
     return fAhead + tune::fSentientRadius >= 0.0f;
 }
 
-static void ReadBounds(const uint8_t* pEntity, AimTarget& target)
+static void ReadBounds(const uint8_t* pEntity, const std::optional<Body>& body, AimTarget& target)
 {
-    if (Actor(pEntity))
+    if (body)
     {
         target.mins = { -tune::fSentientRadius, -tune::fSentientRadius, 0.0f };
-        target.maxs = { tune::fSentientRadius, tune::fSentientRadius, EyeHeight(pEntity) + tag::fHelmet };
+        target.maxs = { tune::fSentientRadius, tune::fSentientRadius, body->helmet.z - Origin(pEntity).z };
         return;
     }
 
@@ -419,49 +480,36 @@ static Vec3 BoundsCentre(const uint8_t* pEntity)
     return Add(Origin(pEntity), Scale(Add(mins, maxs), 0.5f));
 }
 
-// AI are seen at j_head, anything else at its middle.
-static bool IsVisible(const uint8_t* pEntity, const View& view)
+static bool IsTagOnCrosshair(const Vec3& tag, const View& view)
 {
-    const auto point = Actor(pEntity) ? TagPoint(pEntity, 0.0f) : BoundsCentre(pEntity);
-    return IsClear(view.origin, point);
+    const auto delta = Sub(tag, view.origin);
+    const auto off = Sub(delta, Scale(view.axis.forward, Dot(delta, view.axis.forward)));
+    return Dot(off, off) <= fHitRadius * fHitRadius && IsClear(view.origin, tag);
 }
 
-// The part the 360 counts as on target: head, neck and upper torso for AI, the whole box otherwise.
-struct UpperBody
+static bool IsBoxOnCrosshair(const uint8_t* pEntity, const View& view)
 {
-    Vec3 bottom;
-    Vec3 top;
-    float fRadius;
-};
-
-static UpperBody ReadUpperBody(const uint8_t* pEntity)
-{
-    if (Actor(pEntity))
-        return { TagPoint(pEntity, tag::fUpperBody), TagPoint(pEntity, tag::fHelmet), tune::fSentientRadius };
-
-    const auto origin = Origin(pEntity);
-    const auto mins = Field<Vec3>(pEntity, ent::nMins);
-    const auto maxs = Field<Vec3>(pEntity, ent::nMaxs);
-    return { Add(origin, mins), Add(origin, maxs), (maxs.x - mins.x) * 0.5f };
-}
-
-// The 360 traces along the view and checks what it hits.
-static bool IsOnCrosshair(const uint8_t* pEntity, const View& view)
-{
-    const auto body = ReadUpperBody(pEntity);
-    const auto centre = Scale(Add(body.bottom, body.top), 0.5f);
+    const auto centre = BoundsCentre(pEntity);
+    const auto half = Sub(Add(Origin(pEntity), Field<Vec3>(pEntity, ent::nMaxs)), centre);
     const auto fAhead = Dot(Sub(centre, view.origin), view.axis.forward);
-    if (fAhead <= 0.0f || fAhead > fFarTrace)
-        return false;
-
     const auto onRay = Add(view.origin, Scale(view.axis.forward, fAhead));
     const auto off = Sub(onRay, centre);
-    const auto bInside = std::hypot(off.x, off.y) <= body.fRadius && onRay.z >= body.bottom.z && onRay.z <= body.top.z;
+    const auto bInside = fAhead <= fFarTrace && std::hypot(off.x, off.y) <= half.x && std::fabs(off.z) <= half.z;
     return bInside && IsClear(view.origin, onRay);
 }
 
-// The PC weapon files leave autoAimRange at 0 on every gun, so nothing could snap; these are the
-// values the 360's common.ff gives the same weapons.
+// The 360 traces along the view and counts the head, neck and upper torso of AI, or any of something else.
+static bool IsOnCrosshair(const uint8_t* pEntity, const std::optional<Body>& body, const View& view)
+{
+    if (!body)
+        return IsBoxOnCrosshair(pEntity, view);
+
+    return IsTagOnCrosshair(body->head, view) || IsTagOnCrosshair(body->neck, view)
+        || IsTagOnCrosshair(body->chest, view);
+}
+
+// The PC weapon files leave autoAimRange at 0 on every carried gun, so nothing could snap; these are the
+// values the 360's common.ff gives the same weapons. Mounted guns, rockets and grenades have theirs.
 struct ConsoleRange
 {
     const char* szWeapon;
@@ -490,76 +538,63 @@ static float AutoAimRange(const uint8_t* pDef)
     return Field<float>(pDef, weapon::nAutoAimRange);
 }
 
-static bool CanAutoAim(const uint8_t* pEntity, const View& view, float fDistanceSq)
+static bool CanAutoAim(const std::optional<Body>& body, const View& view, float fDistanceSq)
 {
     const auto* pDef = WeaponDef();
     const auto fRange = pDef ? AutoAimRange(pDef) : 0.0f;
     if (fDistanceSq > fRange * fRange)
         return false;
 
-    return !Actor(pEntity) || IsClear(view.origin, TagPoint(pEntity, tag::fNeck));
+    return !body || IsClear(view.origin, body->neck);
 }
 
-// Movement between frames, smoothed: the server moves AI in steps, so the raw difference spikes.
-static Vec3 UpdateVelocity(TargetMemory& memory, const Vec3& origin, float fDelta)
+static std::optional<AimTarget> MakeTarget(int32_t nEntity, const uint8_t* pEntity, const View& view)
 {
-    const auto step = Scale(Sub(origin, memory.lastOrigin), 1.0f / fDelta);
-    const auto fBlend = (std::min)(fVelocityLerp * fDelta, 1.0f);
-    memory.velocity = Add(memory.velocity, Scale(Sub(step, memory.velocity), fBlend));
-    memory.lastOrigin = origin;
-    return memory.velocity;
-}
-
-static std::optional<AimTarget> MakeTarget(int32_t nEntity, const uint8_t* pEntity, const View& view, float fDelta)
-{
-    auto& memory = aMemory[nEntity];
-    const auto bWasTracked = memory.fLastSeen >= 0.0;
-    const auto origin = Origin(pEntity);
-
+    auto& fLastSeen = aLastSeen[nEntity];
     if (!IsValidTarget(pEntity, view))
     {
-        memory = {};
+        fLastSeen = -1.0;
         return std::nullopt;
     }
 
-    const auto bVisible = IsVisible(pEntity, view);
+    // AI are seen at the head, anything else at its middle.
+    const auto* pActor = Actor(pEntity);
+    const auto body = pActor ? std::optional(ReadBody(pEntity)) : std::nullopt;
+    const auto bVisible = IsClear(view.origin, body ? body->head : BoundsCentre(pEntity));
     if (bVisible)
-        memory.fLastSeen = fClock;
-    else if (!bWasTracked || fClock - memory.fLastSeen > tune::fNonVisibleSeconds)
+        fLastSeen = fClock;
+    else if (fLastSeen < 0.0 || fClock - fLastSeen > tune::fNonVisibleSeconds)
     {
-        memory = {};
+        fLastSeen = -1.0;
         return std::nullopt;
     }
-
-    if (!bWasTracked)
-        memory.lastOrigin = origin;
 
     AimTarget target{};
     target.nEntity = nEntity;
     target.pEntity = pEntity;
     target.bVisible = bVisible;
-    const auto toTarget = Sub(origin, view.origin);
+    const auto toTarget = Sub(Origin(pEntity), view.origin);
     target.fDistanceSq = Dot(toTarget, toTarget);
-    target.bOnCrosshair = IsOnCrosshair(pEntity, view);
-    target.bCanAutoAim = CanAutoAim(pEntity, view, target.fDistanceSq);
-    target.velocity = UpdateVelocity(memory, origin, fDelta);
-    ReadBounds(pEntity, target);
+    target.bOnCrosshair = IsOnCrosshair(pEntity, body, view);
+    target.bCanAutoAim = CanAutoAim(body, view, target.fDistanceSq);
+    target.velocity = pActor ? Field<Vec3>(pActor, ent::nActorVelocity) : Vec3{};
+    ReadBounds(pEntity, body, target);
 
     const auto bClose = target.fDistanceSq < tune::fCloseDistance * tune::fCloseDistance;
-    const auto aimPoint = Actor(pEntity) ? TagPoint(pEntity, bClose ? 0.0f : tag::fSpine4) : BoundsCentre(pEntity);
-    target.aimOffset = Sub(aimPoint, origin);
+    target.aimPoint = !body ? BoundsCentre(pEntity) : bClose ? body->head : body->chest;
     return target;
 }
 
 // Nearest first, as AimTarget_AddTargetToList keeps it.
-static void UpdateTargets(const View& view, float fDelta)
+static void UpdateTargets(const View& view)
 {
     aTargets.clear();
+    UpdateTags();
     auto* pEntities = *game.ppEntities;
 
     for (int32_t i = 1; i < ent::nCount; i++)
     {
-        if (auto target = MakeTarget(i, pEntities + i * ent::nSize, view, fDelta))
+        if (auto target = MakeTarget(i, pEntities + i * ent::nSize, view))
             aTargets.push_back(*target);
     }
 
@@ -665,7 +700,6 @@ static void UpdateScreenTargets(const View& view)
 
         screen.fCrosshairDistance = CrosshairDistance(screen.aRect);
         screen.fCentreArea = CentreArea(screen.aRect);
-        screen.aimPoint = Add(Origin(target.pEntity), target.aimOffset);
         screen.bSlowdown = InVirtualRegion(screen.aRect, tune::fSlowdownWidth, tune::fSlowdownHeight);
         screen.bAutoAim = InVirtualRegion(screen.aRect, tune::fAutoAimWidth, tune::fAutoAimHeight, 1.0f / view.fZoom);
         screen.bLockon = InVirtualRegion(screen.aRect, tune::fLockonWidth, tune::fLockonHeight);
@@ -711,8 +745,7 @@ static bool HasAmmo()
 // Mounted weapons always slow down; anything else needs something left to fire.
 static bool IsSlowdownActive()
 {
-    const auto bMounted = (Field<uint32_t>(game.pPmFlags, ps::nWeaponFlags) & ps::nWeaponFlagsMounted) != 0;
-    return bMounted || HasAmmo();
+    return IsMounted() || HasAmmo();
 }
 
 static float fPitchScale = 1.0f;
@@ -720,11 +753,17 @@ static float fYawScale = 1.0f;
 
 static void UpdateSlowdown(float fDelta)
 {
+    if (!IsSlowdownActive())
+    {
+        fPitchScale = fYawScale = 1.0f;
+        return;
+    }
+
     auto fWantPitch = 1.0f;
     auto fWantYaw = 1.0f;
 
     const auto* pScreen = FirstInRange(WeaponRange(weapon::nSlowdownRange, weapon::nSlowdownRangeAds));
-    if (IsSlowdownActive() && pScreen && pScreen->bSlowdown)
+    if (pScreen && pScreen->bSlowdown)
     {
         fWantPitch = AdsLerp(tune::fSlowdownPitch, tune::fSlowdownPitchAds);
         fWantYaw = AdsLerp(tune::fSlowdownYaw, tune::fSlowdownYawAds);
@@ -790,6 +829,7 @@ struct AutoAim
 {
     bool bPressHandled = false;
     bool bActive = false;
+    int32_t nEntity = 0;
     Vec3 aimPoint{};
     float fPitch = 0.0f;
     float fYaw = 0.0f;
@@ -799,8 +839,17 @@ struct AutoAim
 
 static AutoAim autoAim{};
 
+// From where the view is now to where the target is now.
 static void AimAt(const View& view)
 {
+    const auto* pAngles = &Field<float>(game.pViewOrigin, refdef::nViewAngles);
+    autoAim.fPitch = pAngles[0];
+    autoAim.fYaw = pAngles[1];
+
+    const auto IsTarget = [](const AimTarget& target) { return target.nEntity == autoAim.nEntity; };
+    if (const auto it = std::ranges::find_if(aTargets, IsTarget); it != aTargets.end())
+        autoAim.aimPoint = it->aimPoint;
+
     const auto delta = Sub(autoAim.aimPoint, view.origin);
     autoAim.fWantYaw = std::atan2(delta.y, delta.x) / fDegToRad;
     autoAim.fWantPitch = -std::atan2(delta.z, std::hypot(delta.x, delta.y)) / fDegToRad;
@@ -822,11 +871,9 @@ static void StartAutoAim(const View& view)
     if (it == aScreenTargets.end() || !it->bAutoAim || it->target.bOnCrosshair)
         return;
 
-    const auto* pAngles = &Field<float>(game.pViewOrigin, refdef::nViewAngles);
     autoAim.bActive = true;
-    autoAim.aimPoint = it->aimPoint;
-    autoAim.fPitch = pAngles[0];
-    autoAim.fYaw = pAngles[1];
+    autoAim.nEntity = it->target.nEntity;
+    autoAim.aimPoint = it->target.aimPoint;
     AimAt(view);
 }
 
@@ -844,8 +891,14 @@ static std::pair<float, float> UpdateAutoAim(const View& view, bool bAdsHeld, fl
     if (!autoAim.bActive)
         return {};
 
+    // Until the sight is up it starts over each frame, so neither the stick nor a crouch leaves it off.
     if (AdsFraction() < 1.0f)
         AimAt(view);
+
+    // What is left, not the step as on the 360: steps shrink with the frame rate and would end it early.
+    const auto fPitchLeft = std::fabs(AngleNormalize180(autoAim.fWantPitch - autoAim.fPitch));
+    const auto fYawLeft = std::fabs(AngleNormalize180(autoAim.fWantYaw - autoAim.fYaw));
+    autoAim.bActive = fPitchLeft >= tune::fAutoAimDone || fYawLeft > tune::fAutoAimDone;
 
     const auto fPitch = ApproachAngle(autoAim.fPitch, autoAim.fWantPitch, tune::fAutoAimLerp, fDelta);
     const auto fYaw = ApproachAngle(autoAim.fYaw, autoAim.fWantYaw, tune::fAutoAimLerp, fDelta);
@@ -853,9 +906,6 @@ static std::pair<float, float> UpdateAutoAim(const View& view, bool bAdsHeld, fl
     const auto fYawStep = AngleNormalize180(fYaw - autoAim.fYaw);
     autoAim.fPitch = fPitch;
     autoAim.fYaw = fYaw;
-
-    if (std::fabs(fPitchStep) < tune::fAutoAimDone && std::fabs(fYawStep) <= tune::fAutoAimDone)
-        autoAim.bActive = false;
 
     return { fPitchStep, fYawStep };
 }
@@ -907,7 +957,7 @@ static void Reset()
 static AimResult AssistTurn(const AimInput& input, const View& view)
 {
     fClock += input.fDelta;
-    UpdateTargets(view, input.fDelta);
+    UpdateTargets(view);
     UpdateScreenTargets(view);
 
     const auto [fAutoPitch, fAutoYaw] = UpdateAutoAim(view, input.bAdsHeld, input.fDelta);
@@ -941,7 +991,10 @@ static bool FindEngine()
     auto calcFov = hook::pattern(szCalcFovPattern);
     auto sightTrace = hook::pattern(szSightTracePattern);
     auto entities = hook::pattern(szEntitiesPattern);
-    if (viewFov.empty() || calcFov.empty() || sightTrace.empty() || entities.empty())
+    auto tagPosition = hook::pattern(szTagPositionPattern);
+    auto getString = hook::pattern(szGetStringPattern);
+    if (viewFov.empty() || calcFov.empty() || sightTrace.empty() || entities.empty() || tagPosition.empty() ||
+        getString.empty())
         return false;
 
     game.pPmFlags = *viewFov.get_first<uint32_t*>(nPmFlagsOperand);
@@ -951,6 +1004,8 @@ static bool FindEngine()
     game.pViewOrigin = *calcFov.get_first<float*>(nViewOriginOperand);
     game.ppEntities = *entities.get_first<uint8_t**>(2);
     game.pSightTrace = sightTrace.get_first();
+    game.pTagPosition = tagPosition.get_first();
+    game.pGetString = getString.get_first();
     return true;
 }
 
