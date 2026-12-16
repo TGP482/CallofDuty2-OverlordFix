@@ -29,16 +29,27 @@ static int32_t FindName(const char** ppNames, const std::string& name, int32_t n
     return nDefault;
 }
 
-static int32_t DesktopResolution(const char** ppNames, int32_t nDefault)
+// As r_mode names it.
+export std::string DesktopResolutionName()
 {
     const auto mode = DesktopMode();
-    return FindName(ppNames, std::format("{}x{}", mode.dmPelsWidth, mode.dmPelsHeight), nDefault);
+    return std::format("{}x{}", mode.dmPelsWidth, mode.dmPelsHeight);
+}
+
+// As r_displayRefresh names it.
+export std::string DesktopRefreshRateName()
+{
+    return std::format("{} Hz", DesktopMode().dmDisplayFrequency);
+}
+
+static int32_t DesktopResolution(const char** ppNames, int32_t nDefault)
+{
+    return FindName(ppNames, DesktopResolutionName(), nDefault);
 }
 
 static int32_t DesktopRefreshRate(const char** ppNames, int32_t nDefault)
 {
-    const auto mode = DesktopMode();
-    return FindName(ppNames, std::format("{} Hz", mode.dmDisplayFrequency), nDefault);
+    return FindName(ppNames, DesktopRefreshRateName(), nDefault);
 }
 
 // Without it Windows stretches the game window at high DPI scaling.

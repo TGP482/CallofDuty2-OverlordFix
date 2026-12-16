@@ -213,6 +213,34 @@ export Dvar* SetDvarText(const char* szName, const char* szText)
     return FindVar(szName);
 }
 
+// The set command's function, name in EDI and text in EBX.
+static constexpr auto szSetCommandPattern =
+    "56 57 E8 ? ? ? ? 8B F0 83 C4 04 85 F6 75 13 68 00 40 00 00 53 57 E8";
+static void* pSetCommand = nullptr;
+
+// Main thread only. As typed in the console, so a setting that needs vid_restart waits for it.
+export void SetDvarAsPlayer(const char* szName, const char* szText)
+{
+    auto* pFunction = pSetCommand;
+    if (!pFunction)
+        return;
+
+    __asm
+    {
+        mov eax, pFunction
+        mov edi, szName
+        mov ebx, szText
+        call eax
+    }
+}
+
+// What config.cfg or the first boot left in a dvar that is not registered yet, else empty.
+export std::string UnregisteredText(const char* szName)
+{
+    const auto* pDvar = FindVar ? FindVar(szName) : nullptr;
+    return pDvar && pDvar->nType == nStringType ? pDvar->szValue : "";
+}
+
 // Runs fn now if the dvar exists, and again whenever the engine registers it.
 export void WatchDvar(std::string name, std::function<void(Dvar*)> fn)
 {
@@ -311,6 +339,10 @@ public:
             auto setFromString = hook::pattern(szSetFromStringPattern);
             if (!setFromString.empty())
                 SetFromString = reinterpret_cast<SetFromString_t>(setFromString.get_first());
+
+            auto setCommand = hook::pattern(szSetCommandPattern);
+            if (!setCommand.empty())
+                pSetCommand = setCommand.get_first();
 
             CallbackHandler::RegisterCallback(L"gfx_d3d_x86_s.dll", HookRenderer);
         };
