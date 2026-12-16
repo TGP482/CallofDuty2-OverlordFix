@@ -57,6 +57,11 @@ static constexpr auto szMenuMouseMovePattern = "55 8B EC 83 E4 F8 83 EC 14 53 56
 static constexpr auto szItemRunScriptPattern =
     "81 EC 08 08 00 00 53 55 56 57 33 C0 B9 00 01 00 00 8D BC 24 18 04 00 00 F3 AB 8B 84 24 20 08 00 00";
 
+// Item_EnableShowViaDvar(item, flag): false for an item its dvarTest hides.
+static constexpr auto szItemShownPattern =
+    "55 8B EC 83 E4 F8 81 EC 0C 08 00 00 53 56 57 33 C0 B9 00 01 00 00 8D BC 24 18 04 00 00 F3 AB 8B 7D 08 85 FF";
+static constexpr int32_t nShowDvarFlag = 1;
+
 // UI display: the stack of open menus.
 static constexpr ptrdiff_t nDisplayMenus = 0x130;
 static constexpr ptrdiff_t nDisplayMenuCount = 0x170;
@@ -203,6 +208,7 @@ struct EngineState
     int32_t* pMenuType;
     void* pUiMouseEvent;
     void(__cdecl* ItemRunScript)(uint8_t* pDisplay, uint8_t* pItem, const char* szScript);
+    int32_t(__cdecl* ItemShown)(uint8_t* pItem, int32_t nFlag);
 };
 
 static EngineState game{};
@@ -798,7 +804,7 @@ static bool HasLastItem(uint8_t* pMenu)
     if (nLast < 0 || static_cast<size_t>(nLast) >= items.size())
         return false;
 
-    return !(StaticFlags(items[nLast]) & nWindowDecoration);
+    return !(StaticFlags(items[nLast]) & nWindowDecoration) && game.ItemShown(items[nLast], nShowDvarFlag);
 }
 
 // A menu starts highlighted once the pad is in use. The menu's own arrows pick the first item, or step
@@ -824,8 +830,12 @@ static bool UpdateMenuFocus()
     if (!pMenu || FocusedItem(pMenu))
         return false;
 
+    const auto bHasLast = HasLastItem(pMenu);
+    if (!bHasLast)
+        *reinterpret_cast<int32_t*>(pMenu + nMenuCursorItem) = -1;
+
     Tap(nKeyDownArrow);
-    if (HasLastItem(pMenu))
+    if (bHasLast)
         Tap(nKeyUpArrow);
     return true;
 }
@@ -1125,13 +1135,16 @@ static void HookMenus()
     auto uiMouseEvent = hook::pattern(szUiMouseEventPattern);
     auto menuMouseMove = hook::pattern(szMenuMouseMovePattern);
     auto itemRunScript = hook::pattern(szItemRunScriptPattern);
-    if (uiRefresh.empty() || uiMouseEvent.empty() || menuMouseMove.empty() || itemRunScript.empty())
+    auto itemShown = hook::pattern(szItemShownPattern);
+    if (uiRefresh.empty() || uiMouseEvent.empty() || menuMouseMove.empty() || itemRunScript.empty() ||
+        itemShown.empty())
         return LogWarn("Controller: UI_Refresh not found, menus keep the cursor and start unhighlighted");
 
     game.pUiDisplay = *uiRefresh.get_first<uint8_t*>(nUiDisplayOperand);
     game.pMenuType = *uiRefresh.get_first<int32_t*>(nMenuTypeOperand);
     game.pUiMouseEvent = uiMouseEvent.get_first();
     game.ItemRunScript = reinterpret_cast<decltype(game.ItemRunScript)>(itemRunScript.get_first());
+    game.ItemShown = reinterpret_cast<decltype(game.ItemShown)>(itemShown.get_first());
 
     nCursorDrawEndAddress = reinterpret_cast<uintptr_t>(uiRefresh.get_first(nCursorDrawEnd));
     CursorDrawHook = safetyhook::create_mid(uiRefresh.get_first(nCursorDraw), CursorDraw_Hook);

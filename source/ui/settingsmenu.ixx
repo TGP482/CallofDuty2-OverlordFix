@@ -37,6 +37,11 @@ static constexpr ptrdiff_t nItemTypeData = 0x2EC;
 
 static constexpr auto szRestartDvar = "ovf_restart";
 
+// The engine holds 64 menus and the first mission leaves two free, so the pages share one. The dvar picks
+// the page it shows.
+static constexpr auto szPagesMenu = "overlordfix_settings";
+static constexpr auto szPageDvar = "ovf_page";
+
 // The engine drops the whole file over a dvarFloatList with more. A longer list gets this many of its
 // choices at a time, see SlideList.
 static constexpr size_t nMaxChoices = 31;
@@ -76,7 +81,6 @@ struct MenuRow
 
 struct MenuPage
 {
-    std::string szMenu;
     const char* szTitle;
     std::vector<MenuRow> rows;
 };
@@ -147,21 +151,18 @@ static std::vector<MenuPage> MakePages()
     for (const auto& row : SettingsRows())
     {
         if (row.szHeading)
-            pages.push_back({ "", row.szHeading });
+            pages.push_back({ row.szHeading });
         else if (!IsOnGraphicsPage(row))
             pages.back().rows.push_back(MakeRow(row));
     }
 
-    MenuPage controller{ "", "Controller" };
+    MenuPage controller{ "Controller" };
     for (const auto& row : ControllerRows())
     {
         if (!row.szHeading)
             controller.rows.push_back(MakeRow(row));
     }
     pages.insert(pages.end() - 1, std::move(controller));
-
-    for (size_t i = 0; i < pages.size(); i++)
-        pages[i].szMenu = std::format("overlordfix_{}", i);
     return pages;
 }
 
@@ -186,23 +187,23 @@ static constexpr auto szRowStyle =
     "backcolor OPTIONS_CONTROL_BACKCOLOR forecolor OPTIONS_CONTROL_FORECOLOR visible 1";
 
 // Label and value are items of their own, as on the stock pages.
-static std::string RowItems(const MenuRow& row, int32_t nY)
+static std::string RowItems(const MenuRow& row, int32_t nY, const std::string& szShownOn)
 {
     auto s = std::format("itemDef {{ name ovf_label type ITEM_TYPE_BUTTON text \"{}\" rect 0 {} 1 13\n"
-        "textalignx OPTIONS_ITEM_ALIGN_X {} decoration }}\n", row.pRow->szLabel, nY, szRowStyle);
+        "textalignx OPTIONS_ITEM_ALIGN_X {} decoration {} }}\n", row.pRow->szLabel, nY, szRowStyle, szShownOn);
 
-    s += std::format("itemDef {{ name ovf_value type ITEM_TYPE_MULTI text \" \" {} "
+    s += std::format("itemDef {{ name ovf_value group ovf_rows type ITEM_TYPE_MULTI text \" \" {} "
         "rect 0 {} OPTIONS_BIND_SIZE\ntextalignx OPTIONS_BIND_ALIGN_X {} mouseEnter {{ play \"mouse_over\"; }} "
-        "action {{ play \"mouse_click\"; }} }}\n",
-        ListKeywords(row.list, row.options, row.pRow->szUnit), nY, szRowStyle);
+        "action {{ play \"mouse_click\"; }} {} }}\n",
+        ListKeywords(row.list, row.options, row.pRow->szUnit), nY, szRowStyle, szShownOn);
     return s;
 }
 
 // Shown while a changed setting waits for vid_restart. As on the stock graphics page, not while the player is dead.
 static std::string ApplyItem()
 {
-    return std::format(R"(itemDef {{ name ovf_apply text "@MENU_APPLY" type ITEM_TYPE_BUTTON textscale .35
-style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect 90 220 100 20
+    return std::format(R"(itemDef {{ name ovf_apply group ovf_rows text "@MENU_APPLY" type ITEM_TYPE_BUTTON
+textscale .35 style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect 90 220 100 20
 origin OPTIONS_ITEM_ORIGIN textalign 1 textalignx 50 textaligny 14
 forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 1
 dvarTest "{}" showDvar {{ "1" }} mouseEnter {{ play "mouse_over"; }}
@@ -210,32 +211,35 @@ action {{ play "mouse_click"; execOnDvarIntValue g_reloading 0 "vid_restart"; }}
 )", szRestartDvar);
 }
 
-static std::string PageMenu(const MenuPage& page)
+static std::string PageItems(const MenuPage& page, size_t nPage)
 {
-    auto s = std::format(R"(menuDef {{ name {} fullScreen 0 rect OPTIONS_WINDOW_POS OPTIONS_WINDOW_SIZE
-focusColor GLOBAL_FOCUSED_COLOR soundloop ""
-onOpen {{ setdvar ui_background_gradient_show "1"; }}
-onESC {{ close options_menu; }}
-itemDef {{ type ITEM_TYPE_TEXT origin HEADER_ORIGIN forecolor 1 1 1 1 text "{}" textfont UI_FONT_NORMAL
-textscale HEADER_SIZE visible 1 decoration }}
-)", page.szMenu, page.szTitle);
+    const auto szShownOn = std::format("dvarTest \"{}\" showDvar {{ \"{}\" }}", szPageDvar, nPage);
+    auto s = std::format(R"(itemDef {{ type ITEM_TYPE_TEXT origin HEADER_ORIGIN forecolor 1 1 1 1 text "{}"
+textfont UI_FONT_NORMAL textscale HEADER_SIZE visible 1 decoration {} }}
+)", page.szTitle, szShownOn);
 
     int32_t nY = 0;
     for (const auto& row : page.rows)
     {
-        s += RowItems(row, nY);
+        s += RowItems(row, nY, szShownOn);
         nY += 15;
     }
-
-    return s + ApplyItem() + "}\n";
+    return s;
 }
 
-static std::string CloseOurs()
+// hide drops the focus too, or the keys would still change a row of the page shown before.
+static std::string PagesMenu()
 {
-    std::string s;
-    for (const auto& page : Pages())
-        s += std::format(" close {};", page.szMenu);
-    return s;
+    auto s = std::format(R"(menuDef {{ name {} fullScreen 0 rect OPTIONS_WINDOW_POS OPTIONS_WINDOW_SIZE
+focusColor GLOBAL_FOCUSED_COLOR soundloop ""
+onOpen {{ setdvar ui_background_gradient_show "1"; hide ovf_rows; show ovf_rows; }}
+onESC {{ close options_menu; }}
+)", szPagesMenu);
+
+    const auto& pages = Pages();
+    for (size_t i = 0; i < pages.size(); i++)
+        s += PageItems(pages[i], i);
+    return s + ApplyItem() + "}\n";
 }
 
 // The same list the stock links close.
@@ -255,21 +259,23 @@ static std::string SectionItems()
         "textscale .35 {} decoration }}\n", nSectionY, szLinkStyle);
 
     auto nY = nFirstLinkY;
-    for (const auto& page : Pages())
+    const auto& pages = Pages();
+    for (size_t i = 0; i < pages.size(); i++)
     {
         s += std::format("itemDef {{ name ovf_link text \"{}\" rect 400 {} 130 13\ntextscale .3 {} "
-            "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {}{} open {}; }} }}\n",
-            page.szTitle, nY, szLinkStyle, szCloseStock, CloseOurs(), page.szMenu);
+            "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {} close {}; setdvar {} \"{}\"; "
+            "open {}; }} }}\n",
+            pages[i].szTitle, nY, szLinkStyle, szCloseStock, szPagesMenu, szPageDvar, i, szPagesMenu);
         nY += nLinkStep;
     }
     return s;
 }
 
-// Every stock link and the menu itself close the credits page, so our pages close alongside it.
+// Every stock link and the menu itself close the credits page, so ours closes alongside it.
 static void CloseWithStock(std::string& s)
 {
     static constexpr std::string_view szAnchor = "close options_credits;";
-    const auto szCloses = CloseOurs();
+    const auto szCloses = std::format(" close {};", szPagesMenu);
     for (auto n = s.find(szAnchor); n != std::string::npos; n = s.find(szAnchor, n + szAnchor.size()))
         s.insert(n + szAnchor.size(), szCloses);
 }
@@ -284,7 +290,6 @@ static bool PatchOptions(std::string& s)
     if (nBackRect == std::string::npos)
         return false;
 
-    std::string szPages;
     for (auto& page : Pages())
     {
         for (auto& row : page.rows)
@@ -296,11 +301,10 @@ static bool PatchOptions(std::string& s)
             for (const auto& option : row.options)
                 row.labels.push_back(Label(option, row.pRow->szUnit));
         }
-        szPages += PageMenu(page);
     }
 
     // Back to front, so the earlier positions hold.
-    s.insert(s.rfind('}'), szPages);
+    s.insert(s.rfind('}'), PagesMenu());
     s.replace(nBackRect, std::strlen(szBackRect), szBackRectMoved);
     s.insert(nBackItem, SectionItems());
     return true;
