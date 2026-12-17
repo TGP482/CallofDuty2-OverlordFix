@@ -116,16 +116,12 @@ static MenuRow MakeRow(const PanelRow& row)
     return { &row, row.options, { "ovf_" + szKey.substr(szKey.find('/') + 1) } };
 }
 
-// The stock Anti-aliasing list with 8x, on the panel's MSAA setting.
+// The stock Anti-aliasing list with 8x, on the mod's MSAA setting.
 static MenuRow& Antialiasing()
 {
-    static auto row = []()
-    {
-        const auto& rows = SettingsRows();
-        auto msaa = MakeRow(*std::find_if(rows.begin(), rows.end(), [](const auto& r) { return r.pref == PREF_MSAA; }));
-        msaa.options = { { 0, "@MENU_OFF" }, { 2, "@MENU_2X" }, { 4, "@MENU_4X" }, { 8, "8x" } };
-        return msaa;
-    }();
+    static const PanelRow msaa{ nullptr, "MSAA", "Graphics/MSAA", PREF_MSAA, 0,
+        { { 0, "@MENU_OFF" }, { 2, "@MENU_2X" }, { 4, "@MENU_4X" }, { 8, "8x" } }, true };
+    static auto row = MakeRow(msaa);
     return row;
 }
 
@@ -139,11 +135,6 @@ static const std::vector<Option> TextureFilters
 };
 static MenuList TextureFilterList{ "ovf_TextureFilter" };
 
-static bool IsOnGraphicsPage(const PanelRow& row)
-{
-    return row.pref == PREF_MSAA || row.pref == PREF_ANISOTROPICFILTERING;
-}
-
 // One page for each heading of the panel's settings, and the controller ones ahead of General.
 static std::vector<MenuPage> MakePages()
 {
@@ -152,7 +143,7 @@ static std::vector<MenuPage> MakePages()
     {
         if (row.szHeading)
             pages.push_back({ row.szHeading });
-        else if (!IsOnGraphicsPage(row))
+        else
             pages.back().rows.push_back(MakeRow(row));
     }
 
