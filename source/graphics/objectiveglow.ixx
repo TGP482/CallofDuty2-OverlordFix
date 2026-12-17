@@ -41,6 +41,20 @@ static constexpr size_t nMaterialDrawSize = 0x44 - 0x0C;
 
 static constexpr std::string_view svObjectiveSuffix = "_obj";
 
+struct PlainName
+{
+    std::string_view objective;
+    const char* szPlain;
+};
+
+// Stock names without a matching plain one. The last two are overlays on the cable, and nodraw hides them.
+static constexpr std::array plainNames =
+{
+    PlainName{ "mtl_german_nrmndy_chrcters_mq_obj", "mtl_german_nrmndy_chrcters_mqn" },
+    PlainName{ "objective_base_obj", "nodraw" },
+    PlainName{ "objective_base_blend", "nodraw" },
+};
+
 using OpenFile_t = int32_t(__cdecl*)(const char* szPath, int32_t* pHandle, int32_t bUnique);
 using CloseFile_t = void(__cdecl*)(int32_t nHandle);
 
@@ -69,6 +83,20 @@ static bool bRegistering = false;
 // Loads on the main thread, swaps on the render thread.
 static std::mutex mutexMaterials;
 static std::vector<ObjectiveMaterial> materials;
+
+// Empty when the material is not an objective one.
+static std::string FindPlainName(std::string_view name)
+{
+    for (const auto& entry : plainNames)
+    {
+        if (entry.objective == name)
+            return entry.szPlain;
+    }
+
+    if (!name.ends_with(svObjectiveSuffix))
+        return {};
+    return std::string(name.substr(0, name.size() - svObjectiveSuffix.size()));
+}
 
 static bool MaterialExists(const std::string& name)
 {
@@ -137,11 +165,8 @@ static void Register_Hook(SafetyHookContext& ctx)
         return;
 
     const std::string_view name(reinterpret_cast<const char*>(ctx.eax));
-    if (!name.ends_with(svObjectiveSuffix))
-        return;
-
-    const std::string plain(name.substr(0, name.size() - svObjectiveSuffix.size()));
-    if (!MaterialExists(plain))
+    const auto plain = FindPlainName(name);
+    if (plain.empty() || !MaterialExists(plain))
         return;
 
     // Registering both here loads them; the hooked call then finds the objective one already loaded.
