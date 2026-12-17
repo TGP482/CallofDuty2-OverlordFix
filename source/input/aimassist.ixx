@@ -9,6 +9,7 @@ export module aimassist;
 
 import common;
 import engine;
+import fov;
 import logging;
 import settings;
 
@@ -271,15 +272,13 @@ static View ReadView()
     const auto* pOrigin = game.pViewOrigin;
     const auto fFovX = Field<float>(pOrigin, refdef::nFovX);
     const auto fFovY = Field<float>(pOrigin, refdef::nFovY);
-    const auto* pBaseFov = FindDvar("cg_fov");
-    const auto fBaseFov = pBaseFov ? pBaseFov->fValue : fFovX;
 
     View view{};
     view.origin = { pOrigin[0], pOrigin[1], pOrigin[2] };
     view.axis = AnglesToAxis(&Field<float>(pOrigin, refdef::nViewAngles));
     view.fTanHalfX = std::tan(fFovX * 0.5f * fDegToRad);
     view.fTanHalfY = std::tan(fFovY * 0.5f * fDegToRad);
-    view.fZoom = std::tan(fFovY * 0.5f * fDegToRad) / (std::tan(fBaseFov * 0.5f * fDegToRad) * 0.75f);
+    view.fZoom = std::tan(fFovY * 0.5f * fDegToRad) / (std::tan(PlayerFov() * 0.5f * fDegToRad) * 0.75f);
     return view;
 }
 

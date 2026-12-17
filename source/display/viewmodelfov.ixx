@@ -7,6 +7,7 @@ export module viewmodelfov;
 
 import common;
 import engine;
+import fov;
 import settings;
 
 // The view weapon is drawn with the scene's projection inside a depth hack: its own near plane and a depth
@@ -42,10 +43,8 @@ static constexpr ptrdiff_t nProjectionZIndex = 14;
 static constexpr auto szDepthRangePattern = "D9 44 24 04 D9 05 ? ? ? ? DA E9 DF E0 F6 C4 44 7A 13 D9 44 24 08";
 static constexpr float fViewWeaponRange = 0.2f;
 
-static std::atomic<float> fViewmodelFov = 80.0f;
 static std::atomic<float> fScale = 1.0f;
 
-static Dvar* pFovDvar = nullptr;
 static void* pViewFov = nullptr;
 static const float* pViewOrigin = nullptr;
 
@@ -76,14 +75,10 @@ static float ViewFov(uintptr_t nEcx)
 // Run again off the viewmodel setting, so the gun zooms with the world when aiming down the sight.
 static void UpdateScale(SafetyHookContext& ctx)
 {
-    if (!pFovDvar)
-        return;
-
-    const auto fWorld = ViewFov(ctx.ecx);
-    const auto fBase = pFovDvar->fValue;
-    pFovDvar->fValue = fViewmodelFov;
+    eFovSetting = PREF_VIEWMODELFIELDOFVIEW;
     const auto fGun = ViewFov(ctx.ecx);
-    pFovDvar->fValue = fBase;
+    eFovSetting = PREF_FIELDOFVIEW;
+    const auto fWorld = ViewFov(ctx.ecx);
 
     if (fWorld > 0.0f && fGun > 0.0f)
         fScale = std::tan(fWorld * fHalfDegToRad) / std::tan(fGun * fHalfDegToRad);
@@ -181,14 +176,8 @@ class ViewmodelFov
 public:
     ViewmodelFov()
     {
-        WatchDvar("cg_fov", [](Dvar* pDvar)
-        {
-            pFovDvar = pDvar;
-        });
-
         OverlordFix::onInitEvent() += []()
         {
-            BindFloat(fViewmodelFov, PREF_VIEWMODELFIELDOFVIEW);
             HookCgame();
         };
 
