@@ -594,6 +594,11 @@ static void TickGame(const PadState& state)
     const auto nButtons = static_cast<uint16_t>(state.nButtons & ~nStaleButtons);
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldGameButtons);
     const auto nReleased = static_cast<uint16_t>(nHeldGameButtons & ~nButtons);
+    const auto nAdsButton = static_cast<uint16_t>(1 << *ButtonWith("+speed"));
+
+    // The mouse's aim toggle turns +speed the other way round.
+    if (nPressed & nAdsButton)
+        Exec("leaveads");
 
     for (const auto& action : aActions)
     {
@@ -612,7 +617,7 @@ static void TickGame(const PadState& state)
     fLookX = sticks.fLookX;
     fLookY = sticks.fLookY;
 
-    bAdsHeld = (nButtons & (1 << *ButtonWith("+speed"))) != 0;
+    bAdsHeld = (nButtons & nAdsButton) != 0;
     nHeldGameButtons = nButtons;
 }
 
