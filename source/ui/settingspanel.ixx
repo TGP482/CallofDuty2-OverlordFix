@@ -244,16 +244,17 @@ static bool bToggleWasDown = false;
 static IDirect3DDevice9* pBackendDevice = nullptr;
 static LARGE_INTEGER LastFrame{};
 
-// Khaki on dark olive, the game's menu colours.
-static constexpr ImVec4 PanelBg{ 0.07f, 0.075f, 0.06f, 0.94f };
-static constexpr ImVec4 Border{ 0.62f, 0.58f, 0.40f, 0.85f };
-static constexpr ImVec4 Text{ 0.90f, 0.88f, 0.80f, 1.0f };
-static constexpr ImVec4 Highlight{ 0.24f, 0.26f, 0.16f, 1.0f };
-static constexpr ImVec4 Heading{ 0.80f, 0.74f, 0.48f, 1.0f };
-static constexpr ImVec4 Button{ 0.15f, 0.16f, 0.11f, 1.0f };
-static constexpr ImVec4 ButtonHovered{ 0.34f, 0.36f, 0.22f, 1.0f };
-static constexpr ImVec4 Dim{ 0.62f, 0.60f, 0.52f, 1.0f };
-static constexpr ImVec4 Line{ 0.80f, 0.74f, 0.48f, 0.35f };
+// Call of Duty 3 recomp menu: cream text and gold lines, dark text on gold for what is selected.
+static constexpr ImVec4 PanelBg{ 0.047f, 0.039f, 0.031f, 0.94f };
+static constexpr ImVec4 Border{ 0.682f, 0.557f, 0.365f, 0.80f };
+static constexpr ImVec4 Text{ 0.667f, 0.616f, 0.529f, 1.0f };
+static constexpr ImVec4 LitText{ 0.047f, 0.039f, 0.031f, 1.0f };
+static constexpr ImVec4 Highlight{ 0.682f, 0.557f, 0.365f, 1.0f };
+static constexpr ImVec4 Heading{ 0.682f, 0.557f, 0.365f, 1.0f };
+static constexpr ImVec4 Button{ 0.282f, 0.227f, 0.082f, 1.0f };
+static constexpr ImVec4 ButtonHovered{ 0.482f, 0.392f, 0.224f, 1.0f };
+static constexpr ImVec4 Dim{ 0.502f, 0.455f, 0.388f, 1.0f };
+static constexpr ImVec4 Line{ 0.682f, 0.557f, 0.365f, 0.35f };
 
 static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
 {
@@ -261,7 +262,7 @@ static constexpr std::pair<ImGuiCol, ImVec4> PanelColors[]
     { ImGuiCol_Header, Highlight }, { ImGuiCol_HeaderHovered, Highlight }, { ImGuiCol_HeaderActive, Highlight },
     { ImGuiCol_Button, Button }, { ImGuiCol_ButtonHovered, ButtonHovered }, { ImGuiCol_ButtonActive, ButtonHovered },
     { ImGuiCol_ScrollbarGrab, Highlight }, { ImGuiCol_ScrollbarGrabHovered, ButtonHovered },
-    { ImGuiCol_ScrollbarGrabActive, Heading }, { ImGuiCol_Separator, Line }, { ImGuiCol_NavHighlight, Heading },
+    { ImGuiCol_ScrollbarGrabActive, Heading }, { ImGuiCol_Separator, Line }, { ImGuiCol_NavHighlight, Text },
     { ImGuiCol_Tab, Button }, { ImGuiCol_TabHovered, ButtonHovered }, { ImGuiCol_TabSelected, Highlight },
     { ImGuiCol_TabSelectedOverline, Heading },
 };
@@ -460,6 +461,12 @@ static RowBox MeasureRow()
     return box;
 }
 
+// For the row just submitted, which is gold while focused or under the mouse.
+static const ImVec4& RowTextColor()
+{
+    return ImGui::IsItemFocused() || ImGui::IsItemHovered() ? LitText : Text;
+}
+
 static int ArrowsWhenFocused()
 {
     if (!ImGui::IsItemFocused())
@@ -483,11 +490,12 @@ static int OptionRow(const char* szLabel, const char* szValue)
     ImGui::PushID(szLabel);
 
     ImGui::Selectable("##row", false, ImGuiSelectableFlags_AllowOverlap, ImVec2(box.fRowW, box.fRowH));
+    const auto& textColor = RowTextColor();
     auto nStep = ArrowsWhenFocused();
 
     ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szLabel);
+    ImGui::TextColored(textColor, "%s", szLabel);
 
     // Held arrows keep stepping.
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav | ImGuiItemFlags_ButtonRepeat, true);
@@ -500,7 +508,7 @@ static int OptionRow(const char* szLabel, const char* szValue)
     const auto fPad = (box.fValueW - ImGui::CalcTextSize(szValue).x) * 0.5f;
     ImGui::SetCursorPos(ImVec2(fValueX + (std::max)(fPad, 0.0f), box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szValue);
+    ImGui::TextColored(textColor, "%s", szValue);
 
     ImGui::SetCursorPos(ImVec2(fValueX + box.fValueW + style.ItemSpacing.x, box.fRowY));
     if (ImGui::ArrowButton("##inc", ImGuiDir_Right))
@@ -547,12 +555,13 @@ static bool ActionRow(const char* szLabel)
     ImGui::PushID(szLabel);
 
     const auto bPressed = ImGui::Selectable("##row", false, 0, ImVec2(box.fRowW, box.fRowH));
+    const auto& textColor = RowTextColor();
     // Only for the focus highlight.
     ArrowsWhenFocused();
 
     ImGui::SetCursorPos(ImVec2(box.fRowX + style.ItemInnerSpacing.x, box.fRowY));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(szLabel);
+    ImGui::TextColored(textColor, "%s", szLabel);
 
     ImGui::PopID();
     ImGui::SetCursorPos(ImVec2(box.fRowX, box.fRowY));
@@ -592,7 +601,7 @@ struct Page
     void (*pDraw)() = nullptr;
 };
 
-// Debug is last and single player only.
+// Debug is last and hidden.
 static constexpr Page aPages[]
 {
     { "SETTINGS", SettingsRows },
@@ -607,18 +616,20 @@ static void DrawTabs()
     if (!ImGui::BeginTabBar("##pages"))
         return;
 
-    const auto nCount = static_cast<int32_t>(std::size(aPages)) - (AreCheatsReady() ? 0 : 1);
+    const auto nCount = static_cast<int32_t>(std::size(aPages)) - 1;
     const auto fGaps = ImGui::GetStyle().ItemInnerSpacing.x * (nCount - 1);
     const auto fTabW = (ImGui::GetContentRegionAvail().x - fGaps) / nCount;
 
     for (int32_t i = 0; i < nCount; i++)
     {
         ImGui::SetNextItemWidth(fTabW);
+        ImGui::PushStyleColor(ImGuiCol_Text, i == nPage ? LitText : Text);
         if (ImGui::BeginTabItem(aPages[i].szTitle))
         {
             nPage = i;
             ImGui::EndTabItem();
         }
+        ImGui::PopStyleColor();
     }
 
     ImGui::EndTabBar();

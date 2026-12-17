@@ -179,8 +179,6 @@ static void RaiseLimits()
 
     for (auto& [pAddress, bytes] : writes)
         injector::WriteMemoryRaw(pAddress, bytes.data(), bytes.size(), true);
-
-    LogInfo("SceneLimits: {} models a frame", ModelLimit.nNew);
 }
 
 class SceneLimits

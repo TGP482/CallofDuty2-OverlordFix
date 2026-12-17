@@ -76,8 +76,6 @@ static void ApplyMaxSettings()
 
     if (auto* pDone = SetDvarText(szDoneDvar, "1"))
         pDone->nFlags |= nArchiveFlag;
-
-    LogInfo("MaxDefaults: settings maxed out at {}", resolution);
 }
 
 // All three as configure.csv and configure.cfg leave them, so nothing the player picked is replaced.

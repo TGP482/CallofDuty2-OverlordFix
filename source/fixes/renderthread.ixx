@@ -30,7 +30,6 @@ static void __cdecl Wait_Hook()
         return;
 
     *static_cast<void* volatile*>(_AddressOfReturnAddress()) = pRenderThread;
-    LogInfo("RenderThread: renderer moved, thread restarted");
 }
 
 class RenderThread

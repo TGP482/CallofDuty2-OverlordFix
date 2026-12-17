@@ -377,7 +377,8 @@ static bool EnsureSetup(IDirect3DDevice9* pDevice)
         return !bSetupFailed;
 
     bSetupFailed = !CreateShaders(pDevice);
-    LogInfo("Ssao: shaders {}", bSetupFailed ? "failed" : "ready");
+    if (bSetupFailed)
+        LogWarn("Ssao: shaders could not be built");
 
     return !bSetupFailed;
 }
@@ -485,26 +486,6 @@ static void DrawPasses(IDirect3DDevice9* pDevice, IDirect3DSurface9* pFrame, UIN
     pDevice->SetTexture(0, nullptr);
 }
 
-// Logs the first time the state block puts stream 0 back wrong.
-static void CheckStream(IDirect3DDevice9* pDevice, IDirect3DVertexBuffer9* pOldVertices, UINT nOldOffset, UINT nOldStride)
-{
-    static bool bLogged = false;
-    if (bLogged)
-        return;
-
-    IDirect3DVertexBuffer9* pVertices = nullptr;
-    UINT nOffset = 0;
-    UINT nStride = 0;
-    pDevice->GetStreamSource(0, &pVertices, &nOffset, &nStride);
-
-    const auto bSameBuffer = pVertices == pOldVertices;
-    bLogged = !bSameBuffer || nOffset != nOldOffset || nStride != nOldStride;
-    if (bLogged)
-        LogInfo("Ssao: stream 0 wrong, same buffer {}, offset {} was {}, stride {} was {}", bSameBuffer, nOffset, nOldOffset, nStride, nOldStride);
-
-    SafeRelease(pVertices);
-}
-
 // Runs in the backend, between the scene's opaque and emissive lists.
 static void Apply(IDirect3DDevice9* pDevice, IDirect3DSurface9* pFrame)
 {
@@ -537,7 +518,6 @@ static void Apply(IDirect3DDevice9* pDevice, IDirect3DSurface9* pFrame)
     pDevice->SetRenderTarget(0, pFrame);
     pDevice->SetDepthStencilSurface(pOldDepth);
     pStateBlock->Apply();
-    CheckStream(pDevice, pOldVertices, nOldOffset, nOldStride);
     pDevice->SetStreamSource(0, pOldVertices, nOldOffset, nOldStride);
 
     SafeRelease(pOldVertices);

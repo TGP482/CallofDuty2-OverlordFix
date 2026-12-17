@@ -52,12 +52,6 @@ export std::atomic<bool>& InfiniteAmmo()
     return bOn;
 }
 
-// False in multiplayer, and until the first frame has listed the levels.
-export bool AreCheatsReady()
-{
-    return bLevelsListed && CanAddCommand();
-}
-
 export const std::vector<std::string>& Levels()
 {
     return aLevels;

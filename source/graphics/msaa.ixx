@@ -6,7 +6,6 @@ export module msaa;
 
 import common;
 import engine;
-import logging;
 import settings;
 
 // r_aaSamples goes straight into the present parameters; the renderer steps it down until the device
@@ -14,7 +13,6 @@ import settings;
 static void ApplyMsaa(Dvar* pSamples)
 {
     pSamples->nValue = (std::max)(OverlordFixSettings.GetInt(PREF_MSAA), 1);
-    LogInfo("Msaa: r_aaSamples {}", pSamples->nValue);
 }
 
 class Msaa

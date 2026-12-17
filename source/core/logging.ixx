@@ -33,46 +33,20 @@ static std::ofstream& LogFile()
     return file;
 }
 
-static std::mutex LogMutex;
-static bool bLogToFile = false;
-static std::vector<std::string> PendingLines;
-static constexpr size_t nMaxPendingLines = 4096;
-
 export void LogWrite(std::string_view level, std::string_view text)
 {
+    static std::mutex mutex;
+    std::scoped_lock lock(mutex);
+
+    auto& file = LogFile();
+    if (!file)
+        return;
+
     SYSTEMTIME now{};
     GetLocalTime(&now);
 
-    auto line = std::format("[{:02}:{:02}:{:02}.{:03}] [{}] {}\n", now.wHour, now.wMinute, now.wSecond,
+    file << std::format("[{:02}:{:02}:{:02}.{:03}] [{}] {}\n", now.wHour, now.wMinute, now.wSecond,
         now.wMilliseconds, level, text);
-
-    std::scoped_lock lock(LogMutex);
-
-    if (!bLogToFile)
-    {
-        if (PendingLines.size() < nMaxPendingLines)
-            PendingLines.push_back(std::move(line));
-        return;
-    }
-
-    auto& file = LogFile();
-    file << line;
-    file.flush();
-}
-
-static void SetLogToFile(bool bEnable)
-{
-    std::scoped_lock lock(LogMutex);
-    bLogToFile = bEnable;
-
-    if (!bEnable)
-        return;
-
-    auto& file = LogFile();
-    for (const auto& line : PendingLines)
-        file << line;
-
-    PendingLines.clear();
     file.flush();
 }
 
@@ -321,25 +295,6 @@ static void LogSystemInfo()
     LogInfo("Config: {}", std::filesystem::path(asiPath).replace_extension(".ini").string());
 }
 
-static void WatchToggleKey()
-{
-    auto bWasDown = false;
-
-    for (;;)
-    {
-        Sleep(50);
-
-        const auto bDown = IsForeground() && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
-        if (bDown && !bWasDown)
-        {
-            SetLogToFile(!bLogToFile);
-            LogInfo("F3: {}", bLogToFile ? "on" : "off");
-        }
-
-        bWasDown = bDown;
-    }
-}
-
 // Ahead of every other init handler, so the header is at the top of the file
 static constexpr auto nInitPriority = 10;
 
@@ -351,7 +306,6 @@ public:
         OverlordFix::onInitEvent().add([]()
         {
             LogSystemInfo();
-            std::thread(WatchToggleKey).detach();
         }, nInitPriority);
     }
 } Logging;

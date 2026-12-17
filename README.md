@@ -25,8 +25,8 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Max Frame Rate** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **FPS Counter** - Shows a frame rate counter in the top left corner.
 - **Ultrawide** - Ultrawide support added.
-- **HUD Scale** - PC, or Console for the Xbox 360 HUD layout: everything placed further in from the screen edges, larger compass and text.
-- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
+- **HUD Scale** - Switch between the PC HUD and the Xbox 360 one, which has a larger compass and text, further in from the screen edges.
+- **Hit Indicator** - Shows the red marker pointing at whoever hit you.
 
 ### Graphics
 - **MSAA** - Added 8x multisample anti aliasing, beyond the in-game 4x, to the game's own Anti-aliasing option.
@@ -34,8 +34,8 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Anisotropic Filtering** - Added 2x, 4x, 8x and 16x anisotropic filtering to the game's own Texture Filter option.
 - **Console Gamma** - Uses the Xbox 360 gamma curve, either the Call of Duty 2 or the darker Call of Duty Classic one.
 - **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
-- **Draw Distance** - Increases how far characters, props, foliage and static objects keep their full detail and stay drawn, from the default up to 2x, 4x or 8x.
-- **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
+- **Draw Distance** - Keeps characters, props and foliage drawn at full detail from further away, by up to 8x.
+- **Objective Glow** - Shows the pulsing gold glow on objectives such as weapons, explosives and radios.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
