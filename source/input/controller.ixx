@@ -527,6 +527,11 @@ export std::optional<int32_t> PadButtonFor(std::string_view command)
     return std::nullopt;
 }
 
+export bool IsSouthpaw()
+{
+    return nStickLayout == 1;
+}
+
 static uint16_t nHeldGameButtons = 0;
 
 // Held out of a menu, ignored until let go, so the Start that closes the pause menu does not reopen it.
@@ -567,7 +572,7 @@ static void SquareStick(float& fX, float& fY)
 
 static Sticks SplitSticks(const PadState& state)
 {
-    const auto bSouthpaw = nStickLayout == 1;
+    const auto bSouthpaw = IsSouthpaw();
 
     Sticks sticks{};
     sticks.fMoveX = bSouthpaw ? state.fRightX : state.fLeftX;
