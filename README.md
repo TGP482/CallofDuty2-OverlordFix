@@ -65,6 +65,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 ### Fixes
 - Fixed the damage direction indicator appearing small at higher resolutions.
 - Fixed the menu cursor moving faster at higher resolutions.
+- Fixed the stretched menu cursor above 4:3.
 - Fixed an issue where objects, rain and smoke could disappear at higher draw distances, by raising the engine's limit of 2046 models per frame to 13000.
 - Fixed a crash that could happen when applying graphics settings that restart the renderer.
 
