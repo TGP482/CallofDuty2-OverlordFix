@@ -91,7 +91,7 @@ export const std::vector<PanelRow>& SettingsRows()
             { { 0, "Point" }, { 1, "Bilinear" } } },
         { nullptr, "Max Frame Rate", "Display/MaxFrameRate", PREF_MAXFRAMERATE, 1, FrameRates() },
         { nullptr, "FPS Counter", "Display/FPSCounter", PREF_FPSCOUNTER, 0, OffOn },
-        { nullptr, "Console HUD", "Display/ConsoleHud", PREF_CONSOLEHUD, 0, OffOn },
+        { nullptr, "HUD Scale", "Display/HudScale", PREF_HUDSCALE, 0, { { 0, "PC" }, { 1, "Console" } } },
         { nullptr, "Hit Indicator", "Display/HitIndicator", PREF_HITINDICATOR, 1, OffOn },
         { "Graphics" },
         { nullptr, "SMAA", "Graphics/SMAA", PREF_SMAA, 0, OffOn },

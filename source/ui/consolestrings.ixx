@@ -11,7 +11,7 @@ import prompts;
 import settings;
 
 // Lines the Xbox 360 version words differently, as its own localized strings have them. Checkpoint Reached
-// goes with the Console HUD, in every language. The pad's lines are English only: the pickups say Hold, as
+// goes with the Console HUD Scale, in every language. The pad's lines are English only: the pickups say Hold, as
 // the pad's use is a held reload, and take &&1, filled with the +activate key, as the PC's own lines do.
 // The pregame's click prompts become Press START, which clicks it. Moscow's tutorial names the mouse, all
 // four move keys and a toggle for the sight, where the pad has its sticks and a held trigger.
@@ -26,7 +26,7 @@ struct ConsoleString
 
 static bool IsConsoleHud()
 {
-    return OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
+    return OverlordFixSettings.GetInt(PREF_HUDSCALE) != 0;
 }
 
 static const ConsoleString aStrings[] =

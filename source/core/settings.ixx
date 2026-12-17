@@ -27,7 +27,7 @@ export enum Pref
     PREF_SCALINGFILTER,
     PREF_MAXFRAMERATE,
     PREF_FPSCOUNTER,
-    PREF_CONSOLEHUD,
+    PREF_HUDSCALE,
     PREF_HITINDICATOR,
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
@@ -88,7 +88,7 @@ public:
         mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
         mPrefs[PREF_MAXFRAMERATE] = (std::max)(ini.ReadInteger("Display", "MaxFrameRate", 1), 0);
         mPrefs[PREF_FPSCOUNTER] = std::clamp(ini.ReadInteger("Display", "FPSCounter", 0), 0, 1);
-        mPrefs[PREF_CONSOLEHUD] = std::clamp(ini.ReadInteger("Display", "ConsoleHud", 0), 0, 1);
+        mPrefs[PREF_HUDSCALE] = std::clamp(ini.ReadInteger("Display", "HudScale", 0), 0, 1);
         mPrefs[PREF_HITINDICATOR] = std::clamp(ini.ReadInteger("Display", "HitIndicator", 1), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 80.0f), 1.0f, 160.0f);
         const auto fViewmodelFov = ini.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f);

@@ -144,7 +144,7 @@ static void ApplyFriendText(bool bConsole)
 
 static void ApplyHud()
 {
-    const auto bConsole = OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
+    const auto bConsole = OverlordFixSettings.GetInt(PREF_HUDSCALE) != 0;
 
     for (const auto& value : aHudValues)
     {
@@ -339,7 +339,7 @@ static void PlaceMenus(bool bConsole)
 
 static bool IsConsoleHud()
 {
-    return OverlordFixSettings.GetInt(PREF_CONSOLEHUD) != 0;
+    return OverlordFixSettings.GetInt(PREF_HUDSCALE) != 0;
 }
 
 // The menus come fresh from the PC's hud.menu on every map load.

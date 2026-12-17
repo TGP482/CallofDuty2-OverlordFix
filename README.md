@@ -25,7 +25,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - **Max Frame Rate** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
 - **FPS Counter** - Shows a frame rate counter in the top left corner.
 - **Ultrawide** - Ultrawide support added.
-- **Console HUD** - Uses the Xbox 360 HUD layout: everything placed further in from the screen edges, larger compass and text.
+- **HUD Scale** - PC, or Console for the Xbox 360 HUD layout: everything placed further in from the screen edges, larger compass and text.
 - **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
