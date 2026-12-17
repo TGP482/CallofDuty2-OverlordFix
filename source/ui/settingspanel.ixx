@@ -108,6 +108,8 @@ export const std::vector<PanelRow>& SettingsRows()
         { "General" },
         { nullptr, "Skip Intro", "General/SkipIntro", PREF_SKIPINTRO, 1, OffOn },
         { nullptr, "Pause On Focus Loss", "General/PauseOnFocusLoss", PREF_PAUSEONFOCUSLOSS, 1, OffOn },
+        { nullptr, "Achievement Notification", "General/AchievementNotification", PREF_ACHIEVEMENTNOTIFICATION, 1,
+            OffOn },
     };
 
     return rows;

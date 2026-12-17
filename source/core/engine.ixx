@@ -234,8 +234,8 @@ export void SetDvarAsPlayer(const char* szName, const char* szText)
     }
 }
 
-// What config.cfg or the first boot left in a dvar that is not registered yet, else empty.
-export std::string UnregisteredText(const char* szName)
+// The text of a string dvar, else empty. config.cfg and the first boot leave every dvar as one until it is registered.
+export std::string StringDvarText(const char* szName)
 {
     const auto* pDvar = FindVar ? FindVar(szName) : nullptr;
     return pDvar && pDvar->nType == nStringType ? pDvar->szValue : "";

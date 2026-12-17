@@ -59,6 +59,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 ### General
 - **Skip Intro** - Skips the startup logo videos.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
+- **Achievements** - Restores the single player achievements of the Xbox 360 version, kept for each player profile.
 - **Alt+F4** - Added the ability to close the game via Alt+F4.
 - **Large Address Aware** - Patches the executable to increase the memory limit from 2 GB to 4 GB (may improve stability).
 

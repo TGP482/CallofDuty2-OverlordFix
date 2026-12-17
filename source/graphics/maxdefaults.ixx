@@ -83,15 +83,15 @@ static void ApplyMaxSettings()
 // All three as configure.csv and configure.cfg leave them, so nothing the player picked is replaced.
 static bool HasGamePicks()
 {
-    const auto mode = UnregisteredText("r_mode");
+    const auto mode = StringDvarText("r_mode");
     const auto bLowMode = mode == "640x480" || mode == "800x600" || mode == "1024x768";
-    return bLowMode && UnregisteredText("r_textureMode") == "bilinear" && UnregisteredText("r_picmip_manual") == "0";
+    return bLowMode && StringDvarText("r_textureMode") == "bilinear" && StringDvarText("r_picmip_manual") == "0";
 }
 
 // The first boot's setup runs before the mod is loaded, later ones go through the hook.
 static void Start()
 {
-    if (UnregisteredText(szDoneDvar).empty() && HasGamePicks())
+    if (StringDvarText(szDoneDvar).empty() && HasGamePicks())
         ApplyMaxSettings();
 
     auto configured = hook::pattern(szConfiguredPattern);
