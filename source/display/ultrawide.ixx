@@ -15,7 +15,7 @@ import engine;
 // strips such as the menu borders still reach the edges, and black bars cover the game beside a menu.
 
 static constexpr int32_t nAspectAuto = 0;
-static constexpr float fWidescreen = 16.0f / 9.0f;
+export constexpr float fWidescreen = 16.0f / 9.0f;
 static constexpr float fVirtualWidth = 640.0f;
 
 // ScrPlace_ApplyX and ScrPlace_ApplyRect, each at its HORIZONTAL_ALIGN_FULLSCREEN case, which multiplies x
