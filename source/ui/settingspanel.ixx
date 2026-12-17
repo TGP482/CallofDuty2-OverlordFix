@@ -66,8 +66,8 @@ static std::vector<Option> FrameRates()
 
 static std::vector<Option> Fovs()
 {
-    auto options = Range(45, 140, 1);
-    options[80 - 45].szLabel = "80 (Default)";
+    auto options = Range(1, 160, 1);
+    options[80 - 1].szLabel = "80 (Default)";
     return options;
 }
 
