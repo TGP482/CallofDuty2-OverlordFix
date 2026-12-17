@@ -64,6 +64,18 @@ export std::span<const Achievement> Achievements()
     return AchievementList();
 }
 
+// Those of the active profile only.
+export void ResetAchievements()
+{
+    EnsureProfileLoaded();
+    for (auto& achievement : AchievementList())
+        achievement.bUnlocked = false;
+
+    unlockedQueue.clear();
+    // No key and no value deletes the whole section.
+    WritePrivateProfileStringA(profile.c_str(), nullptr, nullptr, FilePath().c_str());
+}
+
 // The oldest unlock not handed out yet, or null. Main thread only.
 export const Achievement* TakeUnlocked()
 {

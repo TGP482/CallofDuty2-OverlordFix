@@ -1,21 +1,24 @@
 module;
 
 #include <common.hxx>
+#include <algorithm>
 #include <cstdlib>
 #include <format>
 #include <optional>
 
 export module settingsmenu;
 
+import achievementlist;
+import achievements;
 import common;
 import engine;
 import logging;
 import settings;
 import settingspanel;
 
-// The F10 panel's settings in the game's own options menu, as a section under System. MSAA and anisotropic
-// filtering go on the stock Graphics page instead, as more choices on the rows it has. The menu files are
-// edited on their way to the engine's precompiler, so none ship with the fix. Single player only.
+// The F10 panel's settings and the achievements in the game's own options menu, as a section under System. MSAA
+// and anisotropic filtering go on the stock Graphics page instead, as more choices on the rows it has. The menu
+// files are edited on their way to the engine's precompiler, so none ship with the fix. Single player only.
 
 // LoadScriptFile from its start: the name on the stack, the script back in EAX.
 static constexpr auto szLoadScriptFilePattern = "83 EC 44 55 8B 6C 24 4C 56 57 55 68";
@@ -60,7 +63,17 @@ static constexpr int32_t nSectionY = 303;
 static constexpr int32_t nFirstLinkY = nSectionY + 14;
 static constexpr int32_t nLinkStep = 13;
 static constexpr auto szBackRect = "rect 385 380";
-static constexpr auto szBackRectMoved = "rect 385 390";
+static constexpr auto szBackRectMoved = "rect 385 403";
+
+// The achievements page shows its texts from dvars: each state, the count and the focused row's description.
+static constexpr auto szStateDvar = "ovf_achievement_";
+static constexpr auto szCountDvar = "ovf_achievements";
+static constexpr auto szDescriptionDvar = "ovf_achievement_text";
+static constexpr auto szFocusDvar = "ovf_achievement_focus";
+
+// In the page dvar while the reset waits for a yes, and once it got one.
+static constexpr auto szResetAsked = "reset";
+static constexpr auto szResetConfirmed = "reset_yes";
 
 // The dvar a menu list reads and writes. The fix and the list only meet there.
 struct MenuList
@@ -190,24 +203,36 @@ static std::string RowItems(const MenuRow& row, int32_t nY, const std::string& s
     return s;
 }
 
+static std::string ButtonItem(const char* szName, const char* szText, int32_t nX, int32_t nY,
+    const std::string& szShownOn, const std::string& szAction)
+{
+    return std::format(R"(itemDef {{ name {} group ovf_rows text "{}" type ITEM_TYPE_BUTTON
+textscale .35 style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect {} {} 100 20
+origin OPTIONS_ITEM_ORIGIN textalign 1 textalignx 50 textaligny 14
+forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 1
+{} mouseEnter {{ play "mouse_over"; }}
+action {{ play "mouse_click"; {} }} }}
+)", szName, szText, nX, nY, szShownOn, szAction);
+}
+
 // Shown while a changed setting waits for vid_restart. As on the stock graphics page, not while the player is dead.
 static std::string ApplyItem()
 {
-    return std::format(R"(itemDef {{ name ovf_apply group ovf_rows text "@MENU_APPLY" type ITEM_TYPE_BUTTON
-textscale .35 style UI_BUTTON_STYLE textstyle UI_BUTTON_TEXT_STYLE rect 90 220 100 20
-origin OPTIONS_ITEM_ORIGIN textalign 1 textalignx 50 textaligny 14
-forecolor UI_BUTTON_TEXT_COLOR backcolor UI_BUTTON_BACK_COLOR visible 1
-dvarTest "{}" showDvar {{ "1" }} mouseEnter {{ play "mouse_over"; }}
-action {{ play "mouse_click"; execOnDvarIntValue g_reloading 0 "vid_restart"; }} }}
-)", szRestartDvar);
+    return ButtonItem("ovf_apply", "@MENU_APPLY", 90, 220, std::format("dvarTest \"{}\" showDvar {{ \"1\" }}",
+        szRestartDvar), "execOnDvarIntValue g_reloading 0 \"vid_restart\";");
+}
+
+static std::string TitleItem(const char* szTitle, const std::string& szShownOn)
+{
+    return std::format(R"(itemDef {{ type ITEM_TYPE_TEXT origin HEADER_ORIGIN forecolor 1 1 1 1 text "{}"
+textfont UI_FONT_NORMAL textscale HEADER_SIZE visible 1 decoration {} }}
+)", szTitle, szShownOn);
 }
 
 static std::string PageItems(const MenuPage& page, size_t nPage)
 {
     const auto szShownOn = std::format("dvarTest \"{}\" showDvar {{ \"{}\" }}", szPageDvar, nPage);
-    auto s = std::format(R"(itemDef {{ type ITEM_TYPE_TEXT origin HEADER_ORIGIN forecolor 1 1 1 1 text "{}"
-textfont UI_FONT_NORMAL textscale HEADER_SIZE visible 1 decoration {} }}
-)", page.szTitle, szShownOn);
+    auto s = TitleItem(page.szTitle, szShownOn);
 
     int32_t nY = 0;
     for (const auto& row : page.rows)
@@ -215,6 +240,62 @@ textfont UI_FONT_NORMAL textscale HEADER_SIZE visible 1 decoration {} }}
         s += RowItems(row, nY, szShownOn);
         nY += 15;
     }
+    return s;
+}
+
+// The page after the settings ones.
+static std::string AchievementsPage()
+{
+    return std::to_string(Pages().size());
+}
+
+// Text a dvar holds, in the value column.
+static std::string DvarItem(const std::string& szDvar, int32_t nY, const std::string& szShownOn)
+{
+    return std::format("itemDef {{ type ITEM_TYPE_TEXT dvar \"{}\" rect 0 {} OPTIONS_BIND_SIZE\n"
+        "textalignx OPTIONS_BIND_ALIGN_X {} decoration {} }}\n", szDvar, nY, szRowStyle, szShownOn);
+}
+
+// The mouse and the pad run mouseEnter, the arrow keys onFocus.
+static std::string AchievementItems()
+{
+    const auto szPage = AchievementsPage();
+    const auto ShownOn = [](const std::string& szPages)
+    {
+        return std::format("dvarTest \"{}\" showDvar {{ {} }}", szPageDvar, szPages);
+    };
+    const auto szShownOn = ShownOn(std::format("\"{}\" ; \"{}\" ; \"{}\"", szPage, szResetAsked, szResetConfirmed));
+    const auto szShownAsking = ShownOn(std::format("\"{}\"", szResetAsked));
+    const auto szShownElse = ShownOn(std::format("\"{}\" ; \"{}\"", szPage, szResetConfirmed));
+
+    const auto& text = AchievementPageText();
+    auto s = TitleItem(text.szTitle, szShownOn) + DvarItem(szCountDvar, -15, szShownOn);
+
+    int32_t nY = 0;
+    const auto achievements = Achievements();
+    for (size_t i = 0; i < achievements.size(); i++)
+    {
+        const auto szFocus = std::format("setdvar {} \"{}\";", szFocusDvar, i);
+        s += std::format("itemDef {{ name ovf_achievement group ovf_rows type ITEM_TYPE_BUTTON text \"{}\" "
+            "rect 0 {} OPTIONS_BIND_SIZE\ntextalignx OPTIONS_ITEM_ALIGN_X {} "
+            "mouseEnter {{ play \"mouse_over\"; {} }} onFocus {{ {} }} {} }}\n",
+            TextOf(achievements[i]).szName, nY, szRowStyle, szFocus, szFocus, szShownOn);
+        s += DvarItem(szStateDvar + std::to_string(i), nY, szShownOn);
+        nY += 15;
+    }
+
+    s += std::format("itemDef {{ type ITEM_TYPE_TEXT dvar \"{}\" autowrapped rect 0 200 320 26\n"
+        "textalignx OPTIONS_ITEM_ALIGN_X {} decoration {} }}\n", szDescriptionDvar, szRowStyle, szShownOn);
+
+    const auto GoTo = [](const std::string& szTo, const char* szItem)
+    {
+        return std::format("setdvar {} \"{}\"; setfocus {};", szPageDvar, szTo, szItem);
+    };
+    s += ButtonItem("ovf_reset", text.szReset, 90, 245, szShownElse, GoTo(szResetAsked, "ovf_reset_no"));
+    s += std::format("itemDef {{ type ITEM_TYPE_TEXT text \"{}\" rect 0 240 1 13\n"
+        "textalignx OPTIONS_ITEM_ALIGN_X {} decoration {} }}\n", text.szAskReset, szRowStyle, szShownAsking);
+    s += ButtonItem("ovf_reset_yes", "@MENU_YES", 30, 260, szShownAsking, GoTo(szResetConfirmed, "ovf_reset"));
+    s += ButtonItem("ovf_reset_no", "@MENU_NO", 150, 260, szShownAsking, GoTo(szPage, "ovf_reset"));
     return s;
 }
 
@@ -230,7 +311,7 @@ onESC {{ close options_menu; }}
     const auto& pages = Pages();
     for (size_t i = 0; i < pages.size(); i++)
         s += PageItems(pages[i], i);
-    return s + ApplyItem() + "}\n";
+    return s + AchievementItems() + ApplyItem() + "}\n";
 }
 
 // The same list the stock links close.
@@ -244,22 +325,24 @@ static constexpr auto szLinkStyle =
     "type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle TEXT_ON_BG_STYLE textalign 0 textalignx 0 "
     "textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL";
 
+static std::string LinkItem(const char* szTitle, size_t nPage)
+{
+    const auto nY = nFirstLinkY + nLinkStep * static_cast<int32_t>(nPage);
+    return std::format("itemDef {{ name ovf_link text \"{}\" rect 400 {} 130 13\ntextscale .3 {} "
+        "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {} close {}; setdvar {} \"{}\"; "
+        "open {}; }} }}\n",
+        szTitle, nY, szLinkStyle, szCloseStock, szPagesMenu, szPageDvar, nPage, szPagesMenu);
+}
+
 static std::string SectionItems()
 {
     auto s = std::format("itemDef {{ name ovf_section text \"Overlord Fix Settings\" rect 385 {} 130 13\n"
         "textscale .35 {} decoration }}\n", nSectionY, szLinkStyle);
 
-    auto nY = nFirstLinkY;
     const auto& pages = Pages();
     for (size_t i = 0; i < pages.size(); i++)
-    {
-        s += std::format("itemDef {{ name ovf_link text \"{}\" rect 400 {} 130 13\ntextscale .3 {} "
-            "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {} close {}; setdvar {} \"{}\"; "
-            "open {}; }} }}\n",
-            pages[i].szTitle, nY, szLinkStyle, szCloseStock, szPagesMenu, szPageDvar, i, szPagesMenu);
-        nY += nLinkStep;
-    }
-    return s;
+        s += LinkItem(pages[i].szTitle, i);
+    return s + LinkItem(AchievementPageText().szTitle, pages.size());
 }
 
 // Every stock link and the menu itself close the credits page, so ours closes alongside it.
@@ -520,6 +603,43 @@ static void MultiSetting_Hook(SafetyHookContext& ctx)
 
 static SafetyHookMid MultiSettingHook{};
 
+static void ShowText(const std::string& szDvar, const std::string& szText)
+{
+    if (StringDvarText(szDvar.c_str()) != szText)
+        SetDvarText(szDvar.c_str(), szText.c_str());
+}
+
+static void SyncAchievements()
+{
+    const auto szPage = StringDvarText(szPageDvar);
+    if (szPage == szResetConfirmed)
+    {
+        ResetAchievements();
+        ShowText(szPageDvar, AchievementsPage());
+    }
+    else if (szPage != szResetAsked && szPage != AchievementsPage())
+        return;
+
+    const auto& text = AchievementPageText();
+    const auto achievements = Achievements();
+    const auto szFocus = StringDvarText(szFocusDvar);
+    for (size_t i = 0; i < achievements.size(); i++)
+    {
+        const auto& achievement = achievements[i];
+        ShowText(szStateDvar + std::to_string(i), achievement.bUnlocked ? text.szUnlocked : text.szLocked);
+        if (szFocus != std::to_string(i))
+            continue;
+
+        const auto& own = TextOf(achievement);
+        const auto bLockedText = !achievement.bUnlocked && own.szLockedDescription;
+        ShowText(szDescriptionDvar, bLockedText ? own.szLockedDescription : own.szDescription);
+    }
+
+    const auto nUnlocked = std::ranges::count_if(achievements, &Achievement::bUnlocked);
+    const auto nPercent = nUnlocked * 100 / achievements.size();
+    ShowText(szCountDvar, std::format("{} / {} ({}%)", nUnlocked, achievements.size(), nPercent));
+}
+
 static void Update()
 {
     for (auto& page : Pages())
@@ -530,6 +650,7 @@ static void Update()
 
     SyncRow(Antialiasing());
     SyncTextureFilter();
+    SyncAchievements();
 
     static bool bShown = true;
     if (bShown != IsRestartPending())

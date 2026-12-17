@@ -120,9 +120,9 @@ export void DrawHudPic(const char* szMaterial, float fX, float fY, float fWidth,
     (*ppDrawPic)(fX * fUnit, fY * fUnit, fWidth * fUnit, fHeight * fUnit, 0, 0, 1, 1, aColor, pMaterial);
 }
 
-// HUD font text, its top left at x, y.
+// HUD font text, its top left at x, y. White without a color.
 export void DrawHudText(const char* szText, float fX, float fY, bool bShadow, float fSize = fCounterSize,
-    const float* pColor = aWhite)
+    const float* pColor = nullptr)
 {
     if (!*ppDrawText)
         return;
@@ -139,7 +139,7 @@ export void DrawHudText(const char* szText, float fX, float fY, bool bShadow, fl
 
     if (bShadow)
         (*ppDrawText)(szText, INT32_MAX, pFont, fLeft + fUnit, fBaseline + fUnit, fTextScale, fTextScale, aBlack, 0);
-    (*ppDrawText)(szText, INT32_MAX, pFont, fLeft, fBaseline, fTextScale, fTextScale, pColor, 0);
+    (*ppDrawText)(szText, INT32_MAX, pFont, fLeft, fBaseline, fTextScale, fTextScale, pColor ? pColor : aWhite, 0);
 }
 
 static void EndFrame_Hook(SafetyHookContext&)

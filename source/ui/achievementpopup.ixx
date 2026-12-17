@@ -11,8 +11,7 @@ import common;
 import fpscounter;
 import settings;
 
-// A new achievement at the top of the screen, one at a time, on the background and gold line of the game's own
-// pop up menus.
+// A new achievement at the top of the screen, one at a time, on the background of the game's own pop up menus.
 
 using Color = std::array<float, 4>;
 using Clock = std::chrono::steady_clock;
@@ -28,13 +27,12 @@ static constexpr float fFadeSeconds = 0.5f;
 static constexpr float fMaxFrameSeconds = 0.1f;
 
 // On a frame 480 high.
-static constexpr float fTop = 24.0f;
-static constexpr float fTitleHeight = 24.0f;
-static constexpr float fLineGap = 5.0f;
+static constexpr float fTop = 18.0f;
+static constexpr float fPadding = 7.5f;
+static constexpr float fLineGap = 4.5f;
 
-// The stock pop ups are 235 wide, their background 535 and the gold line 335, both fading out at the sides.
+// The stock pop ups are 235 wide and their background 535, fading out at the sides.
 static constexpr float fBackgroundScale = 535.0f / 235.0f;
-static constexpr float fGoldLineScale = 335.0f / 235.0f;
 
 struct Line
 {
@@ -43,9 +41,9 @@ struct Line
     Color color;
 };
 
-static constexpr float fTitleSize = 16.0f;
-static constexpr float fNameSize = 20.0f;
-static constexpr float fDescriptionSize = 14.0f;
+static constexpr float fTitleSize = 12.0f;
+static constexpr float fNameSize = 15.0f;
+static constexpr float fDescriptionSize = 10.5f;
 static constexpr Color TitleColor{ 0.96f, 0.66f, 0.04f, 0.9f };
 static constexpr Color NameColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 static constexpr Color DescriptionColor{ 0.9f, 0.9f, 0.9f, 1.0f };
@@ -53,11 +51,6 @@ static constexpr Color DescriptionColor{ 0.9f, 0.9f, 0.9f, 1.0f };
 static const int32_t* pClientState = nullptr;
 static const Achievement* pShown = nullptr;
 static float fAge = 0.0f;
-
-static void DrawPicCentered(const char* szMaterial, float fY, float fWidth, float fHeight, float fAlpha)
-{
-    DrawHudPic(szMaterial, (HudWidth() - fWidth) / 2, fY, fWidth, fHeight, fAlpha);
-}
 
 static void DrawLineCentered(const Line& line, float fY, float fAlpha)
 {
@@ -73,16 +66,16 @@ static void DrawPopup(const Achievement& achievement, float fAlpha)
     const Line title{ UnlockedTitle(), fTitleSize, TitleColor };
     const Line name{ text.szName, fNameSize, NameColor };
     const Line description{ text.szDescription, fDescriptionSize, DescriptionColor };
-    const auto fNameY = fTop + fTitleHeight + fLineGap;
+    const auto fNameY = fTop + title.fSize + fLineGap;
     const auto fDescriptionY = fNameY + name.fSize + fLineGap;
-    const auto fBottom = fDescriptionY + description.fSize + 2 * fLineGap;
 
     const auto fNameWidth = HudTextWidth(name.szText, name.fSize);
-    const auto fWidth = (std::max)(fNameWidth, HudTextWidth(description.szText, description.fSize));
-    DrawPicCentered("popmenu_bg", fTop - fLineGap, fWidth * fBackgroundScale, fBottom - fTop + fLineGap, fAlpha);
-    DrawPicCentered("popmenu_goldline", fTop, fWidth * fGoldLineScale, fTitleHeight, fAlpha);
+    const auto fTextWidth = (std::max)(fNameWidth, HudTextWidth(description.szText, description.fSize));
+    const auto fWidth = fTextWidth * fBackgroundScale;
+    const auto fHeight = fDescriptionY + description.fSize - fTop + 2 * fPadding;
+    DrawHudPic("popmenu_bg", (HudWidth() - fWidth) / 2, fTop - fPadding, fWidth, fHeight, fAlpha);
 
-    DrawLineCentered(title, fTop + (fTitleHeight - title.fSize) / 2, fAlpha);
+    DrawLineCentered(title, fTop, fAlpha);
     DrawLineCentered(name, fNameY, fAlpha);
     DrawLineCentered(description, fDescriptionY, fAlpha);
 }
@@ -94,21 +87,6 @@ static float FrameSeconds()
     const std::chrono::duration<float> elapsed = now - last;
     last = now;
     return (std::min)(elapsed.count(), fMaxFrameSeconds);
-}
-
-// Temporary test bind: F4 shows the next achievement's popup without unlocking it.
-static const Achievement* TakeTestAchievement()
-{
-    static size_t nNext = 0;
-    static bool bWasDown = false;
-    const auto bDown = IsForeground() && GetAsyncKeyState(VK_F4) < 0 && GetAsyncKeyState(VK_MENU) >= 0;
-    const auto bPressed = bDown && !bWasDown;
-    bWasDown = bDown;
-    if (!bPressed)
-        return nullptr;
-
-    const auto achievements = Achievements();
-    return &achievements[nNext++ % achievements.size()];
 }
 
 static void Show(const Achievement* pAchievement)
@@ -124,9 +102,7 @@ static void Update()
         return;
 
     fAge += FrameSeconds();
-    if (const auto* pTest = TakeTestAchievement())
-        Show(pTest);
-    else if (!pShown || fAge >= fShowSeconds)
+    if (!pShown || fAge >= fShowSeconds)
         Show(TakeUnlocked());
 
     // Off, an unlock is dropped instead of waiting for the setting to come back on.

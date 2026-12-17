@@ -18,6 +18,8 @@ export struct AchievementText
 {
     const char* szName;
     const char* szDescription;
+    // While locked, where the console words it differently.
+    const char* szLockedDescription = nullptr;
 };
 
 export struct Achievement
@@ -32,26 +34,65 @@ static constexpr const char* aUnlockedTitles[nLanguages]
     "Achievement Unlocked", "Succès déverrouillé", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"
 };
 
+// Not in the console's texts, which its dashboard showed.
+export struct PageText
+{
+    const char* szTitle;
+    const char* szUnlocked;
+    const char* szLocked;
+    const char* szReset;
+    const char* szAskReset;
+};
+
+static constexpr PageText aPageTexts[nLanguages]
+{
+    { "Achievements", "Unlocked", "Locked", "Reset Achievements",
+        "Are you sure you want to reset every achievement?" },
+    { "Succès", "Déverrouillé", "Verrouillé", "Réinitialiser les succès",
+        "Voulez-vous vraiment réinitialiser tous les succès ?" },
+    { "Erfolge", "Freigeschaltet", "Gesperrt", "Erfolge zurücksetzen", "Wirklich alle Erfolge zurücksetzen?" },
+    { "Obiettivi", "Sbloccato", "Bloccato", "Azzera obiettivi", "Vuoi davvero azzerare tutti gli obiettivi?" },
+    { "Logros", "Desbloqueado", "Bloqueado", "Restablecer logros",
+        "¿Seguro que quieres restablecer todos los logros?" },
+};
+
 export std::span<Achievement> AchievementList()
 {
     static Achievement aAchievements[]
     {
         { "won_the_war",
             {{
-                { "Won the War", "Finished the Single Player Campaign" },
-                { "A gagné la guerre", "A terminé la campagne Solo" },
-                { "Hat den Krieg gewonnen", "Hat die Einzelspieler-Kampagne beendet" },
-                { "Ha vinto la guerra", "Completata la campagna giocatore singolo" },
-                { "Ganó la guerra", "Campaña individual terminada" },
+                { "Won the War",
+                    "Finished the Single Player Campaign",
+                    "Complete the entire Single Player game on any difficulty setting" },
+                { "A gagné la guerre",
+                    "A terminé la campagne Solo",
+                    "Terminez le jeu en Solo avec n'importe quel niveau de difficulté" },
+                { "Hat den Krieg gewonnen",
+                    "Hat die Einzelspieler-Kampagne beendet",
+                    "Schaffen Sie den Einzelspieler-Modus in einem beliebigen Schwierigkeitsgrad" },
+                { "Ha vinto la guerra",
+                    "Completata la campagna giocatore singolo",
+                    "Completata la campagna giocatore singolo a qualsiasi livello di difficoltà" },
+                { "Ganó la guerra",
+                    "Campaña individual terminada",
+                    "Termina toda la campaña individual en cualquier dificultad" },
             }} },
         { "war_hardened",
             {{
-                { "War Hardened", "Finished the Single Player Campaign on Hardened or Veteran difficulty setting" },
+                { "War Hardened",
+                    "Finished the Single Player Campaign on Hardened or Veteran difficulty setting",
+                    "Complete the entire Single Player game on Hardened or Veteran difficulty setting" },
                 { "Aguerri", "A terminé la campagne Solo avec le niveau de difficulté Commando ou Vétéran" },
-                { "Kriegserfahren", "Hat den Einzelspieler-Modus auf 'Söldner' oder 'Veteran' geschafft" },
+                { "Kriegserfahren",
+                    "Hat den Einzelspieler-Modus auf 'Söldner' oder 'Veteran' geschafft",
+                    "Schaffen Sie den Einzelspieler-Modus auf 'Söldner' oder 'Veteran'" },
                 { "Combattente esperto",
-                    "Completata la campagna giocatore singolo al livello di difficoltà Esperto o Veterano" },
-                { "Curtido en combate", "Campaña individual en dificultad Curtido o Veterano terminada" },
+                    "Completata la campagna giocatore singolo al livello di difficoltà Esperto o Veterano",
+                    "Completata l'intera campagna giocatore singolo al livello di difficoltà Esperto o Veterano" },
+                { "Curtido en combate",
+                    "Campaña individual en dificultad Curtido o Veterano terminada",
+                    "Termina toda la campaña individual en dificultad Curtido o Veterano" },
             }} },
         { "veteran_of_the_winter_war",
             {{
@@ -153,11 +194,19 @@ export std::span<Achievement> AchievementList()
             }} },
         { "completed_training",
             {{
-                { "Completed Training", "Completed Basic Training" },
-                { "A terminé l'entraînement", "A terminé l'entraînement de base" },
-                { "Training abgeschlossen", "Grundausbildung abgeschlossen" },
-                { "Addestramento completato", "Addestramento di base completato" },
-                { "Instrucción terminada", "Instrucción básica terminada" },
+                { "Completed Training", "Completed Basic Training", "Complete \"Red Army Training\" in Moscow" },
+                { "A terminé l'entraînement",
+                    "A terminé l'entraînement de base",
+                    "A terminé \"l'entraînement de l'Armée Rouge\" à Moscou" },
+                { "Training abgeschlossen",
+                    "Grundausbildung abgeschlossen",
+                    "Training der Roten Armee in Moskau abschließen" },
+                { "Addestramento completato",
+                    "Addestramento di base completato",
+                    "Addestramento \"Armata Rossa\" a Mosca completato" },
+                { "Instrucción terminada",
+                    "Instrucción básica terminada",
+                    "\"Instrucción del Ejército rojo\" terminada en Moscú" },
             }} },
     };
     return aAchievements;
@@ -180,6 +229,11 @@ export const AchievementText& TextOf(const Achievement& achievement)
 export const char* UnlockedTitle()
 {
     return aUnlockedTitles[Language()];
+}
+
+export const PageText& AchievementPageText()
+{
+    return aPageTexts[Language()];
 }
 
 class AchievementLanguage
