@@ -123,6 +123,8 @@ export const std::vector<PanelRow>& ControllerRows()
         { "General" },
         { nullptr, "Stick Layout", "Controller/StickLayout", PREF_STICKLAYOUT, 0,
             { { 0, "Default" }, { 1, "Southpaw" } } },
+        { nullptr, "Button Layout", "Controller/ButtonLayout", PREF_BUTTONLAYOUT, 0,
+            { { 0, "Default" }, { 1, "Lefty" }, { 2, "Finest Hour" } } },
         { nullptr, "Look Sensitivity", "Controller/LookSensitivity", PREF_LOOKSENSITIVITY, 5, Range(0.1f, 20, 0.1f) },
         { nullptr, "Invert X Axis", "Controller/InvertXAxis", PREF_INVERTXAXIS, 0, OffOn },
         { nullptr, "Invert Y Axis", "Controller/InvertYAxis", PREF_INVERTYAXIS, 0, OffOn },

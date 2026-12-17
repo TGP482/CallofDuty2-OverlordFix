@@ -8,6 +8,7 @@ module;
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 export module controller;
 
@@ -150,9 +151,9 @@ struct Action
     const char* szCommand;
 };
 
-// The Xbox 360 sheet. B is +stance: a tap crouches, held for cl_stanceHoldTime it goes prone.
+// The Xbox 360's buttons_default. B is +stance: a tap crouches, held for cl_stanceHoldTime it goes prone.
 // X is +usereload, which uses when there is something to use and reloads otherwise.
-static constexpr Action aActions[] =
+static constexpr Action aDefaultActions[] =
 {
     { BTN_RT,    "+attack"           },
     { BTN_LT,    "+speed"            },
@@ -169,23 +170,55 @@ static constexpr Action aActions[] =
     { BTN_RIGHT, "+leanright"        },
 };
 
-// Commands the hints ask about that sit on a button under another name.
-static constexpr std::pair<std::string_view, int32_t> aOtherCommands[] =
+// buttons_lefty, the triggers and the bumpers the other way round.
+static constexpr Action aLeftyActions[] =
 {
-    { "+activate",    BTN_X },
-    { "+reload",      BTN_X },
-    { "+melee",       BTN_RS },
-    { "+holdbreath",  BTN_LS },
-    { "+binoculars",  BTN_LS },
-    { "+prone",       BTN_B },
-    { "goprone",      BTN_B },
-    { "gocrouch",     BTN_B },
-    { "togglecrouch", BTN_B },
-    { "toggleprone",  BTN_B },
-    { "lowerstance",  BTN_B },
-    { "raisestance",  BTN_A },
-    { "+moveup",      BTN_A },
-    { "toggleads",    BTN_LT },
+    { BTN_LT,    "+attack"           },
+    { BTN_RT,    "+speed"            },
+    { BTN_LB,    "+frag"             },
+    { BTN_RB,    "+smoke"            },
+    { BTN_A,     "+gostand"          },
+    { BTN_B,     "+stance"           },
+    { BTN_X,     "+usereload"        },
+    { BTN_Y,     "weapnext"          },
+    { BTN_RS,    "+melee_breath"     },
+    { BTN_LS,    "+breath_binoculars"},
+    { BTN_BACK,  "+scores"           },
+    { BTN_LEFT,  "+leanleft"         },
+    { BTN_RIGHT, "+leanright"        },
+};
+
+// buttons_finesthour. The whole dpad switches weapon, so there is no lean.
+static constexpr Action aFinestHourActions[] =
+{
+    { BTN_RT,    "+attack"           },
+    { BTN_LT,    "+speed"            },
+    { BTN_RB,    "+frag"             },
+    { BTN_LB,    "+smoke"            },
+    { BTN_A,     "weapnext"          },
+    { BTN_B,     "lowerstance"       },
+    { BTN_X,     "+usereload"        },
+    { BTN_Y,     "+moveup"           },
+    { BTN_RS,    "+melee_breath"     },
+    { BTN_LS,    "+breath_binoculars"},
+    { BTN_BACK,  "+scores"           },
+    { BTN_UP,    "weapnext"          },
+    { BTN_DOWN,  "weapnext"          },
+    { BTN_LEFT,  "weapnext"          },
+    { BTN_RIGHT, "weapnext"          },
+};
+
+static constexpr std::span<const Action> aButtonLayouts[] = { aDefaultActions, aLeftyActions, aFinestHourActions };
+
+// Commands that share a button. The hints may ask for any of them, a layout has one of each group.
+static const std::vector<std::vector<std::string_view>> aSameButton
+{
+    { "+usereload", "+activate", "+reload" },
+    { "+melee_breath", "+melee" },
+    { "+breath_binoculars", "+holdbreath", "+binoculars" },
+    { "+stance", "lowerstance", "+prone", "goprone", "gocrouch", "togglecrouch", "toggleprone" },
+    { "+gostand", "+moveup", "raisestance" },
+    { "+speed", "toggleads" },
 };
 
 struct PadState
@@ -217,6 +250,7 @@ static std::mutex mutexPad;
 static PadState padShared{};
 
 static std::atomic<int32_t> nStickLayout = 0;
+static std::atomic<int32_t> nButtonLayout = 0;
 static std::atomic<float> fSensitivity = 5.0f;
 static std::atomic<bool> bInvertX = false;
 static std::atomic<bool> bInvertY = false;
@@ -236,6 +270,7 @@ static float fMoveRight = 0.0f;
 static float fLookX = 0.0f;
 static float fLookY = 0.0f;
 static bool bAdsHeld = false;
+static std::span<const Action> aActions = aDefaultActions;
 static bool bPadInGame = false;
 
 // First pad plugged in plays until unplugged. Only the pad thread opens and closes it.
@@ -457,8 +492,7 @@ static void Release(std::string_view command)
         Exec("-" + std::string(command.substr(1)));
 }
 
-// The button a command sits on, for prompts.
-export std::optional<int32_t> PadButtonFor(std::string_view command)
+static std::optional<int32_t> ButtonWith(std::string_view command)
 {
     for (const auto& action : aActions)
     {
@@ -466,10 +500,25 @@ export std::optional<int32_t> PadButtonFor(std::string_view command)
             return action.nButton;
     }
 
-    for (const auto& [name, nButton] : aOtherCommands)
+    return std::nullopt;
+}
+
+// The button a command sits on, for prompts.
+export std::optional<int32_t> PadButtonFor(std::string_view command)
+{
+    if (const auto nButton = ButtonWith(command))
+        return nButton;
+
+    for (const auto& names : aSameButton)
     {
-        if (command == name)
-            return nButton;
+        if (std::ranges::find(names, command) == names.end())
+            continue;
+
+        for (const auto& name : names)
+        {
+            if (const auto nButton = ButtonWith(name))
+                return nButton;
+        }
     }
 
     return std::nullopt;
@@ -529,6 +578,10 @@ static Sticks SplitSticks(const PadState& state)
 
 static void TickGame(const PadState& state)
 {
+    // Not while something is held, or it would never be let go.
+    if (!nHeldGameButtons)
+        aActions = aButtonLayouts[nButtonLayout];
+
     nStaleButtons &= state.nButtons;
     const auto nButtons = static_cast<uint16_t>(state.nButtons & ~nStaleButtons);
     const auto nPressed = static_cast<uint16_t>(nButtons & ~nHeldGameButtons);
@@ -551,7 +604,7 @@ static void TickGame(const PadState& state)
     fLookX = sticks.fLookX;
     fLookY = sticks.fLookY;
 
-    bAdsHeld = (nButtons & (1 << BTN_LT)) != 0;
+    bAdsHeld = (nButtons & (1 << *ButtonWith("+speed"))) != 0;
     nHeldGameButtons = nButtons;
 }
 
@@ -1177,6 +1230,7 @@ public:
         OverlordFix::onInitEvent().add([]()
         {
             BindInt(nStickLayout, PREF_STICKLAYOUT);
+            BindInt(nButtonLayout, PREF_BUTTONLAYOUT);
             BindFloat(fSensitivity, PREF_LOOKSENSITIVITY);
             BindBool(bInvertX, PREF_INVERTXAXIS);
             BindBool(bInvertY, PREF_INVERTYAXIS);

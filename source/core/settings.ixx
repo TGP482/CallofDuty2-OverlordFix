@@ -32,6 +32,7 @@ export enum Pref
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
     PREF_STICKLAYOUT,
+    PREF_BUTTONLAYOUT,
     PREF_LOOKSENSITIVITY,
     PREF_INVERTXAXIS,
     PREF_INVERTYAXIS,
@@ -93,6 +94,7 @@ public:
         const auto fViewmodelFov = ini.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] = std::clamp(fViewmodelFov, 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
+        mPrefs[PREF_BUTTONLAYOUT] = std::clamp(ini.ReadInteger("Controller", "ButtonLayout", 0), 0, 2);
         mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 0.1f, 20.0f);
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
         mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);

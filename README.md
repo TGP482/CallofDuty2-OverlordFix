@@ -50,6 +50,7 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 ### Controller
 - **Controller Support** - Added full SDL3 controller support.
 - **Stick Layout** - Default or southpaw.
+- **Button Layout** - Default, Lefty or Finest Hour.
 - **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
 - **Invert Axis** - Inverts gamepad look on either axis independently.
 - **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
