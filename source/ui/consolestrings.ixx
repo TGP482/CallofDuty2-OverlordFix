@@ -1,13 +1,13 @@
 module;
 
 #include <common.hxx>
-#include <span>
 
 export module consolestrings;
 
 import common;
 import controller;
 import engine;
+import prompts;
 import settings;
 
 // Lines the Xbox 360 version words differently, as its own localized strings have them. Checkpoint Reached
@@ -15,9 +15,6 @@ import settings;
 // the pad's use is a held reload, and take &&1, filled with the +activate key, as the PC's own lines do.
 // The pregame's click prompts become Press START, which clicks it. Moscow's tutorial names the mouse, all
 // four move keys and a toggle for the sight, where the pad has its sticks and a held trigger.
-
-// SEH_StringEd_GetString: the reference in EAX, the text back in EAX. Nothing is pushed yet at its start.
-static constexpr auto szGetStringPattern = "83 EC 20 53 56 33 DB 8B C8 57 C7 44 24 28 0F 00 00 00";
 
 static constexpr int32_t nLanguageEnglish = 0;
 
@@ -43,17 +40,6 @@ static const ConsoleString aStrings[] =
     { "MOSCOW_PLATFORM_TOGGLE_ADS", "Hold [[{+speed}]] to aim down your sight." },
 };
 
-// The button names prompts.ixx answers with, in any language.
-static constexpr ConsoleString aButtonNames[] =
-{
-    { "LEFT_STICK", "LEFT STICK" },
-    { "RIGHT_STICK", "RIGHT STICK" },
-    { "DPAD_UP", "DPAD UP" },
-    { "DPAD_DOWN", "DPAD DOWN" },
-    { "DPAD_LEFT", "DPAD LEFT" },
-    { "DPAD_RIGHT", "DPAD RIGHT" },
-};
-
 static const Dvar* pLanguage = nullptr;
 
 static __declspec(naked) void ReturnToCaller()
@@ -61,20 +47,10 @@ static __declspec(naked) void ReturnToCaller()
     __asm ret
 }
 
-static bool Answer(SafetyHookContext& ctx, std::span<const ConsoleString> strings)
+static void Answer(SafetyHookContext& ctx, const char* szText)
 {
-    const auto* szReference = reinterpret_cast<const char*>(ctx.eax);
-    for (const auto& string : strings)
-    {
-        if (_stricmp(szReference, string.szReference) != 0)
-            continue;
-
-        ctx.eax = reinterpret_cast<uintptr_t>(string.szText);
-        ctx.eip = reinterpret_cast<uintptr_t>(&ReturnToCaller);
-        return true;
-    }
-
-    return false;
+    ctx.eax = reinterpret_cast<uintptr_t>(szText);
+    ctx.eip = reinterpret_cast<uintptr_t>(&ReturnToCaller);
 }
 
 static void GetString_Hook(SafetyHookContext& ctx)
@@ -90,11 +66,17 @@ static void GetString_Hook(SafetyHookContext& ctx)
         return;
     }
 
-    if (Answer(ctx, aButtonNames))
+    if (const auto* szKey = ScriptKeyText(szReference))
+        return Answer(ctx, szKey);
+
+    if (!IsPadActive() || !pLanguage || pLanguage->nValue != nLanguageEnglish)
         return;
 
-    if (IsPadActive() && pLanguage && pLanguage->nValue == nLanguageEnglish)
-        Answer(ctx, aStrings);
+    for (const auto& string : aStrings)
+    {
+        if (_stricmp(szReference, string.szReference) == 0)
+            return Answer(ctx, string.szText);
+    }
 }
 
 static SafetyHookMid GetStringHook{};
@@ -111,11 +93,8 @@ public:
 
         OverlordFix::onInitEvent() += []()
         {
-            auto pattern = hook::pattern(szGetStringPattern);
-            if (pattern.empty())
-                return;
-
-            GetStringHook = safetyhook::create_mid(pattern.get_first(), GetString_Hook);
+            if (auto* pGetString = FindGetString())
+                GetStringHook = safetyhook::create_mid(pGetString, GetString_Hook);
         };
     }
 } ConsoleStrings;
