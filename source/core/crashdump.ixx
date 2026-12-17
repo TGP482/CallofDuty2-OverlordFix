@@ -11,10 +11,14 @@ export module crashdump;
 import common;
 import logging;
 
-// Same file name as Ultimate ASI Loader's, both write to this folder.
+static std::filesystem::path DumpFolder()
+{
+    return GetExeModulePath<std::filesystem::path>() / "CrashDumps";
+}
+
 static std::filesystem::path DumpPath()
 {
-    const auto folder = GetExeModulePath<std::filesystem::path>() / "CrashDumps";
+    const auto folder = DumpFolder();
     std::error_code ec;
     std::filesystem::create_directory(folder, ec);
 
@@ -55,7 +59,11 @@ class CrashDump
 public:
     CrashDump()
     {
-        // Does nothing when the folder exists at launch, Ultimate ASI Loader writes the dump then.
-        OverlordFix::onInitEvent() += []() { SetUnhandledExceptionFilter(OnCrash); };
+        OverlordFix::onInitEvent() += []()
+        {
+            // Ultimate ASI Loader writes the dump itself when the folder is there at launch.
+            if (!IsUALPresent() || !std::filesystem::exists(DumpFolder()))
+                SetUnhandledExceptionFilter(OnCrash);
+        };
     }
 } CrashDump;

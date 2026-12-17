@@ -30,8 +30,11 @@ static constexpr ptrdiff_t nRegistryOperand = 8;
 
 // Material_LoadRaw's calls through the exe's FS_FOpenFileRead and FS_FCloseFile.
 static constexpr auto szOpenFilePattern = "FF 15 ? ? ? ? 8B F0 83 C4 14 85 F6 7D";
-static constexpr auto szCloseFilePattern = "FF 15 ? ? ? ? 53 68";
-static constexpr ptrdiff_t nCallOperand = 2;
+static constexpr ptrdiff_t nOpenFileOperand = 2;
+
+// From the handle's load on: the call alone also matches relocated addresses.
+static constexpr auto szCloseFilePattern = "8B 54 24 08 52 FF 15 ? ? ? ? 53 68";
+static constexpr ptrdiff_t nCloseFileOperand = 7;
 
 // Material: the hash table slot at +8, then from +0x0C to +0x44 how it draws (sort and state bits,
 // techset, texture and constant counts and tables).
@@ -211,8 +214,8 @@ static void HookRenderer()
 
     renderer.pRegister = registerMaterial.get_first();
     renderer.ppRegistry = *registry.get_first<uint8_t**>(nRegistryOperand);
-    renderer.ppOpenFile = *openFile.get_first<OpenFile_t*>(nCallOperand);
-    renderer.ppCloseFile = *closeFile.get_first<CloseFile_t*>(nCallOperand);
+    renderer.ppOpenFile = *openFile.get_first<OpenFile_t*>(nOpenFileOperand);
+    renderer.ppCloseFile = *closeFile.get_first<CloseFile_t*>(nCloseFileOperand);
 
     // Leaked on purpose, like every renderer hook: the dll can unload under it.
     new SafetyHookMid(safetyhook::create_mid(registerMaterial.get_first(), Register_Hook));
