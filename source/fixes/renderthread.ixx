@@ -32,6 +32,34 @@ static void __cdecl Wait_Hook()
     *static_cast<void* volatile*>(_AddressOfReturnAddress()) = pRenderThread;
 }
 
+// R_CreateRenderThread's CreateThread call: the exe's only one. It passes 0, the 64 KB default of the exe's header,
+// too little for overlays that hook Present (OBS, RTSS) and overflowed the render thread.
+static constexpr auto szCreateThreadPattern = "50 68 ? ? ? ? 6A 00 6A 00 FF 15 ? ? ? ? 85 C0 A3 ? ? ? ? 0F 95 C0 5E C3";
+static constexpr ptrdiff_t nCreateThreadCall = 10;
+static constexpr SIZE_T nRenderThreadStack = 1024 * 1024;
+
+struct CreateThreadArgs
+{
+    LPSECURITY_ATTRIBUTES pAttributes;
+    SIZE_T nStackSize;
+    LPTHREAD_START_ROUTINE pStart;
+    LPVOID pParameter;
+    DWORD nCreationFlags;
+    LPDWORD pThreadId;
+};
+
+static SafetyHookMid CreateThreadHook{};
+
+static void CreateThread_Hook(SafetyHookContext& ctx)
+{
+    auto* pArgs = reinterpret_cast<CreateThreadArgs*>(ctx.esp);
+    if (pArgs->nStackSize >= nRenderThreadStack)
+        return;
+
+    pArgs->nStackSize = nRenderThreadStack;
+    pArgs->nCreationFlags |= STACK_SIZE_PARAM_IS_A_RESERVATION;
+}
+
 class RenderThread
 {
 public:
@@ -39,6 +67,12 @@ public:
     {
         OverlordFix::onInitEvent() += []()
         {
+            auto create = hook::pattern(szCreateThreadPattern);
+            if (create.empty())
+                LogWarn("RenderThread: CreateThread call not found");
+            else
+                CreateThreadHook = safetyhook::create_mid(create.get_first(nCreateThreadCall), CreateThread_Hook);
+
             auto wait = hook::pattern(szWaitPattern);
             if (wait.empty())
                 return LogWarn("RenderThread: wait not found");
