@@ -9,11 +9,13 @@ The latest version of [Call of Duty 2: Overlord Fix](https://github.com/TGP482/C
 ### Game Setup
 - After downloading Call of Duty 2: Overlord Fix, extract the contents to your Call of Duty 2 directory and overwrite all existing files when prompted.
 - You can adjust the mod settings inside the in-game options menu whilst the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default.
+<img width="3840" height="2160" alt="202592~1" src="https://github.com/user-attachments/assets/34b6d4bb-573e-49cc-a186-5f75f1b059a6" />
+
 
 > [!NOTE]
 > Linux / Steam Deck will need the following command to launch the game:
 ```
-WINEDLLOVERRIDES="ddraw=n,b" %command%
+WINEDLLOVERRIDES="ddraw,dsound=n,b" %command%
 ```
 
 ## Features
