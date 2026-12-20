@@ -16,6 +16,7 @@ import aimassist;
 import common;
 import engine;
 import logging;
+import menulimit;
 import rumble;
 import settings;
 
@@ -63,9 +64,7 @@ static constexpr auto szItemShownPattern =
     "55 8B EC 83 E4 F8 81 EC 0C 08 00 00 53 56 57 33 C0 B9 00 01 00 00 8D BC 24 18 04 00 00 F3 AB 8B 7D 08 85 FF";
 static constexpr int32_t nShowDvarFlag = 1;
 
-// UI display: every loaded menu, then the stack of open ones.
-static constexpr ptrdiff_t nDisplayLoaded = 0x2C;
-static constexpr ptrdiff_t nDisplayLoadedCount = 0x12C;
+// UI display: the stack of open menus.
 static constexpr ptrdiff_t nDisplayMenus = 0x130;
 static constexpr ptrdiff_t nDisplayMenuCount = 0x170;
 
@@ -1184,9 +1183,7 @@ static void RemeasureText()
         return;
 
     bMeasuredForPad = bPadActive;
-    const auto* pMenus = reinterpret_cast<uint8_t**>(game.pUiDisplay + nDisplayLoaded);
-    const auto nCount = *reinterpret_cast<int32_t*>(game.pUiDisplay + nDisplayLoadedCount);
-    for (auto* pMenu : std::span(pMenus, nCount))
+    for (auto* pMenu : LoadedMenus(game.pUiDisplay))
     {
         for (auto* pItem : MenuItems(pMenu))
             *reinterpret_cast<float*>(pItem + nItemTextWidth) = 0.0f;

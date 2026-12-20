@@ -60,13 +60,13 @@ jobs:
       with:
         repository: "ThirteenAG/Ultimate-ASI-Loader"
         tag: "Win32-latest"
-        fileName: "ddraw-Win32.zip"
+        fileName: "winmm-Win32.zip"
 
     - name: Unpack dependencies
       run: |
-          7z x ddraw-Win32.zip -odata/ -y
-          del ddraw-Win32.zip
-          del data\ddraw-Win32.SHA512
+          7z x winmm-Win32.zip -odata/ -y
+          del winmm-Win32.zip
+          del data\winmm-Win32.SHA512
 
     - name: Pack binaries
       run: |

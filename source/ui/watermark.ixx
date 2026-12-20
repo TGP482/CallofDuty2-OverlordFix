@@ -7,7 +7,7 @@ export module watermark;
 import common;
 import fpscounter;
 
-// "Overlord Fix V1" bottom left while the front end menus are up, in the HUD font like the FPS counter.
+// "Overlord Fix V2" bottom left while the front end menus are up, in the HUD font like the FPS counter.
 
 // SCR_DrawScreenField reads the client state, then the key catchers.
 static constexpr auto szClientStatePattern = "A1 ? ? ? ? 83 F8 05 75 18 6A 00 6A 00 68";

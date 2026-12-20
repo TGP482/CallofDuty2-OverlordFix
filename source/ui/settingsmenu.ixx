@@ -40,8 +40,7 @@ static constexpr ptrdiff_t nItemTypeData = 0x2EC;
 
 static constexpr auto szRestartDvar = "ovf_restart";
 
-// The engine holds 64 menus and the first mission leaves two free, so the pages share one. The dvar picks
-// the page it shows.
+// The pages share one menu, and the dvar picks the page it shows.
 static constexpr auto szPagesMenu = "overlordfix_settings";
 static constexpr auto szPageDvar = "ovf_page";
 
@@ -58,12 +57,14 @@ struct MultiDef
     int32_t nCount;
 };
 
-// The section starts under Reset System Defaults, and Back moves down to make room for it.
-static constexpr int32_t nSectionY = 303;
-static constexpr int32_t nFirstLinkY = nSectionY + 14;
+// The section starts under the lowest link of the right column, which Back2Fronts adds to, and Back moves
+// down to make room for it.
+static constexpr std::string_view szLinkRect = "rect 400 ";
+static constexpr int32_t nSectionGap = 18;
+static constexpr int32_t nFirstLinkGap = 14;
 static constexpr int32_t nLinkStep = 13;
+static constexpr int32_t nBackGap = 8;
 static constexpr auto szBackRect = "rect 385 380";
-static constexpr auto szBackRectMoved = "rect 385 403";
 
 // The achievements page shows its texts from dvars: each state, the count and the focused row's description.
 static constexpr auto szStateDvar = "ovf_achievement_";
@@ -314,35 +315,58 @@ onESC {{ close options_menu; }}
     return s + AchievementItems() + ApplyItem() + "}\n";
 }
 
-// The same list the stock links close.
-static constexpr auto szCloseStock =
-    "close options_look; close options_move; close options_shoot; close options_misc; close options_graphics; "
-    "close options_sound; close options_game; close options_view; close options_defaults; close options_driverinfo; "
-    "close options_credits; close options_multi; close options_graphics_defaults; close options_graphics_texture; "
-    "close options_control_defaults;";
-
 static constexpr auto szLinkStyle =
     "type ITEM_TYPE_BUTTON style WINDOW_STYLE_EMPTY textstyle TEXT_ON_BG_STYLE textalign 0 textalignx 0 "
     "textaligny 12 forecolor .9 .9 .9 1 visible 1 textfont UI_FONT_NORMAL";
 
-static std::string LinkItem(const char* szTitle, size_t nPage)
+// Where the section goes, and the pages each link closes first.
+struct Section
 {
-    const auto nY = nFirstLinkY + nLinkStep * static_cast<int32_t>(nPage);
+    int32_t nY;
+    std::string szCloses;
+};
+
+static int32_t LinkY(const Section& section, size_t nLink)
+{
+    return section.nY + nFirstLinkGap + nLinkStep * static_cast<int32_t>(nLink);
+}
+
+static std::string LinkItem(const Section& section, const char* szTitle, size_t nPage)
+{
     return std::format("itemDef {{ name ovf_link text \"{}\" rect 400 {} 130 13\ntextscale .3 {} "
         "mouseEnter {{ play \"mouse_over\"; }} action {{ play \"mouse_click\"; {} close {}; setdvar {} \"{}\"; "
         "open {}; }} }}\n",
-        szTitle, nY, szLinkStyle, szCloseStock, szPagesMenu, szPageDvar, nPage, szPagesMenu);
+        szTitle, LinkY(section, nPage), szLinkStyle, section.szCloses, szPagesMenu, szPageDvar, nPage, szPagesMenu);
 }
 
-static std::string SectionItems()
+static std::string SectionItems(const Section& section)
 {
     auto s = std::format("itemDef {{ name ovf_section text \"Overlord Fix Settings\" rect 385 {} 130 13\n"
-        "textscale .35 {} decoration }}\n", nSectionY, szLinkStyle);
+        "textscale .35 {} decoration }}\n", section.nY, szLinkStyle);
 
     const auto& pages = Pages();
     for (size_t i = 0; i < pages.size(); i++)
-        s += LinkItem(pages[i].szTitle, i);
-    return s + LinkItem(AchievementPageText().szTitle, pages.size());
+        s += LinkItem(section, pages[i].szTitle, i);
+    return s + LinkItem(section, AchievementPageText().szTitle, pages.size());
+}
+
+static int32_t LastLinkY(const std::string& s)
+{
+    int32_t nLast = 0;
+    for (auto n = s.find(szLinkRect); n != std::string::npos; n = s.find(szLinkRect, n + 1))
+        nLast = (std::max)(nLast, std::atoi(s.c_str() + n + szLinkRect.size()));
+    return nLast;
+}
+
+// The pages the menu closes along with itself, which a mod's own pages join.
+static std::string PageCloses(const std::string& s)
+{
+    const auto nStart = s.find("onClose");
+    const auto nEnd = nStart == std::string::npos ? nStart : s.find('}', nStart);
+    std::string szCloses;
+    for (auto n = s.find("close ", nStart); n < nEnd; n = s.find("close ", n + 1))
+        szCloses += s.substr(n, s.find(';', n) + 1 - n) + " ";
+    return szCloses;
 }
 
 // Every stock link and the menu itself close the credits page, so ours closes alongside it.
@@ -356,12 +380,13 @@ static void CloseWithStock(std::string& s)
 
 static bool PatchOptions(std::string& s)
 {
+    const Section section{ LastLinkY(s) + nSectionGap, PageCloses(s) };
     CloseWithStock(s);
 
     const auto nBackText = s.find("\"@MENU_BACK\"");
     const auto nBackItem = nBackText == std::string::npos ? nBackText : s.rfind("itemDef", nBackText);
     const auto nBackRect = nBackItem == std::string::npos ? nBackItem : s.find(szBackRect, nBackItem);
-    if (nBackRect == std::string::npos)
+    if (nBackRect == std::string::npos || section.szCloses.empty())
         return false;
 
     for (auto& page : Pages())
@@ -377,10 +402,12 @@ static bool PatchOptions(std::string& s)
         }
     }
 
+    const auto nBackY = LinkY(section, Pages().size() + 1) + nBackGap;
+
     // Back to front, so the earlier positions hold.
     s.insert(s.rfind('}'), PagesMenu());
-    s.replace(nBackRect, std::strlen(szBackRect), szBackRectMoved);
-    s.insert(nBackItem, SectionItems());
+    s.replace(nBackRect, std::strlen(szBackRect), std::format("rect 385 {}", nBackY));
+    s.insert(nBackItem, SectionItems(section));
     return true;
 }
 

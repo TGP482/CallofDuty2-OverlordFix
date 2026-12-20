@@ -9,11 +9,12 @@ The latest version of [Call of Duty 2: Overlord Fix](https://github.com/TGP482/C
 ### Game Setup
 - After downloading Call of Duty 2: Overlord Fix, extract the contents to your Call of Duty 2 directory and overwrite all existing files when prompted.
 - You can adjust the mod settings inside the in-game options menu whilst the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default.
+- The [Back2Fronts](https://www.moddb.com/mods/back2fronts-mod) mod is supported in single player.
 
 > [!NOTE]
 > Linux / Steam Deck will need the following command to launch the game:
 ```
-WINEDLLOVERRIDES="ddraw=n,b" %command%
+WINEDLLOVERRIDES="winmm=n,b" %command%
 ```
 
 ## Features
@@ -69,6 +70,8 @@ WINEDLLOVERRIDES="ddraw=n,b" %command%
 - Fixed the stretched menu cursor above 4:3.
 - Fixed an issue where objects, rain and smoke could disappear at higher draw distances, by raising the engine's limit of 2046 models per frame to 13000.
 - Fixed a crash that could happen when applying graphics settings that restart the renderer.
+- Fixed the "UI_AddMenu: Out of memory" error with mods that add menus, such as Back2Fronts, by raising the single player menu limit from 64 to 128, the same as multiplayer.
+- Fixed "Hunk_AllocAlign failed" errors on bigger mod levels, such as Back2Fronts', by giving the game the most level memory com_hunkMegs allows (512 MB).
 
 ### Credits
 - [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)

@@ -12,6 +12,8 @@ echo.
 rem Use "build.bat debug" for the debug build
 set "CONFIG=Release"
 if /i "%~1"=="debug" set "CONFIG=Debug"
+rem "build.bat release" stamps the release number into the watermark, as CI does
+if /i "%~1"=="release" for /f "tokens=4" %%n in ('findstr /c:"local nRelease" premake5.lua') do set "VERSION=--with-version=%%n"
 rem premake reads COD2DIR with a trailing slash, so it is never set here
 set "GAMEDIR=%ProgramFiles(x86)%\Steam\steamapps\common\Call of Duty 2"
 if defined COD2DIR set "GAMEDIR=%COD2DIR%"
@@ -44,9 +46,12 @@ rem SDL arriving later still has to reach the project
 if exist external\SDL\VisualC\SDL\SDL.vcxproj echo SDL >> "%LIST%.new"
 fc /b "%LIST%.new" "%LIST%" >nul 2>nul || set "REGEN=1"
 if not exist build\%MOD_NAME%.vcxproj set "REGEN=1"
+if defined VERSION set "REGEN=1"
 if defined REGEN (
-    premake5.exe vs2026 >nul || goto :fail
+    premake5.exe vs2026 %VERSION% >nul || goto :fail
     move /y "%LIST%.new" "%LIST%" >nul
+    rem The next plain build goes back to DEV
+    if defined VERSION del "%LIST%"
     echo       project generated, full build
 ) else (
     del "%LIST%.new"

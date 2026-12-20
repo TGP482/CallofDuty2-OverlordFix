@@ -6,7 +6,7 @@ Software by others built into or shipped with Call of Duty 2: Overlord Fix, and 
 
 https://github.com/ThirteenAG/Ultimate-ASI-Loader
 
-Loads the asi into the game. Shipped as `ddraw.dll`, the latest Win32 release fetched by the release build.
+Loads the asi into the game. Shipped as `winmm.dll`, the latest Win32 release fetched by the release build. The game loads it at startup, so the asi is in before the engine sets up its memory.
 
 ```
 MIT License
