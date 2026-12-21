@@ -3,7 +3,6 @@ module;
 #include <common.hxx>
 #include <SDL3/SDL.h>
 #include <atomic>
-#include <bit>
 #include <optional>
 #include <span>
 #include <string>

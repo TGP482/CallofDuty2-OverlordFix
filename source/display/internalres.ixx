@@ -31,16 +31,6 @@ static constexpr ptrdiff_t nFrameBufferReady = 17;
 // Four halvings covers 16x per axis.
 static constexpr size_t nMaxHalvings = 4;
 
-template<typename T>
-static void SafeRelease(T*& ptr)
-{
-    if (ptr)
-    {
-        ptr->Release();
-        ptr = nullptr;
-    }
-}
-
 struct ScreenVertex
 {
     float x, y, z, rhw, u, v;

@@ -2,7 +2,10 @@ module;
 
 #include <common.hxx>
 #include <atomic>
+#include <string_view>
+#include <vector>
 #include <d3d9.h>
+#include <d3dcompiler.h>
 
 export module device;
 
@@ -12,11 +15,6 @@ import common;
 static constexpr size_t nCreateDeviceSlot = 16;
 static constexpr size_t nResetSlot = 16;
 static constexpr size_t nSwapChainPresentSlot = 3;
-
-using Direct3DCreate9_t = IDirect3D9*(WINAPI*)(UINT nSdkVersion);
-using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD,
-    D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
-using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
 static SafetyHookInline Direct3DCreate9Hook{};
 static SafetyHookInline CreateDeviceHook{};
@@ -28,6 +26,52 @@ static std::atomic<IDirect3DDevice9*> pGameDevice = nullptr;
 export IDirect3DDevice9* GameDevice()
 {
     return pGameDevice;
+}
+
+export template<typename T>
+void SafeRelease(T*& ptr)
+{
+    if (ptr)
+    {
+        ptr->Release();
+        ptr = nullptr;
+    }
+}
+
+// System d3dcompiler, present on every supported Windows.
+static pD3DCompile Compiler()
+{
+    static auto pCompile = []() -> pD3DCompile
+    {
+        auto hModule = LoadLibraryW(L"d3dcompiler_47.dll");
+        if (!hModule)
+            hModule = LoadLibraryW(L"d3dcompiler_43.dll");
+        return hModule ? reinterpret_cast<pD3DCompile>(GetProcAddress(hModule, "D3DCompile")) : nullptr;
+    }();
+    return pCompile;
+}
+
+export bool CompileShader(std::string_view source, const char* szName, const char* szEntry, const char* szProfile,
+    std::vector<uint8_t>& vCode)
+{
+    auto pCompile = Compiler();
+    if (!pCompile)
+        return false;
+
+    ID3DBlob* pCode = nullptr;
+    ID3DBlob* pErrors = nullptr;
+    const auto hr = pCompile(source.data(), source.size(), szName, nullptr, nullptr, szEntry, szProfile,
+        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pCode, &pErrors);
+
+    if (SUCCEEDED(hr) && pCode)
+    {
+        const auto* pStart = static_cast<const uint8_t*>(pCode->GetBufferPointer());
+        vCode.assign(pStart, pStart + pCode->GetBufferSize());
+    }
+
+    SafeRelease(pErrors);
+    SafeRelease(pCode);
+    return !vCode.empty();
 }
 
 static void* VtableEntry(void* pInterface, size_t nSlot)

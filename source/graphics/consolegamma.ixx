@@ -2,10 +2,8 @@ module;
 
 #include <common.hxx>
 #include <atomic>
-#include <cstring>
 #include <vector>
 #include <d3d9.h>
-#include <d3dcompiler.h>
 
 export module consolegamma;
 
@@ -54,16 +52,6 @@ struct ScreenVertex
     float x, y, z, rhw, u, v;
 };
 
-template<typename T>
-static void SafeRelease(T*& ptr)
-{
-    if (ptr)
-    {
-        ptr->Release();
-        ptr = nullptr;
-    }
-}
-
 static std::atomic<int32_t> nCurve = CURVE_OFF;
 
 static IDirect3DDevice9* pOwner = nullptr;
@@ -107,41 +95,6 @@ static void ResendRamp()
         pGamma->bModified = true;
 }
 
-// System d3dcompiler, present on every supported Windows.
-static pD3DCompile Compiler()
-{
-    static auto pCompile = []() -> pD3DCompile
-    {
-        auto hModule = LoadLibraryW(L"d3dcompiler_47.dll");
-        if (!hModule)
-            hModule = LoadLibraryW(L"d3dcompiler_43.dll");
-        return hModule ? reinterpret_cast<pD3DCompile>(GetProcAddress(hModule, "D3DCompile")) : nullptr;
-    }();
-    return pCompile;
-}
-
-static bool Compile(std::vector<uint8_t>& vCode)
-{
-    auto pCompile = Compiler();
-    if (!pCompile)
-        return false;
-
-    ID3DBlob* pCode = nullptr;
-    ID3DBlob* pErrors = nullptr;
-    const auto hr = pCompile(szShader, strlen(szShader), "consolegamma", nullptr, nullptr, "GammaPS", "ps_2_0",
-        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pCode, &pErrors);
-
-    if (SUCCEEDED(hr) && pCode)
-    {
-        const auto* pStart = static_cast<const uint8_t*>(pCode->GetBufferPointer());
-        vCode.assign(pStart, pStart + pCode->GetBufferSize());
-    }
-
-    SafeRelease(pErrors);
-    SafeRelease(pCode);
-    return !vCode.empty();
-}
-
 // Default pool, so gone before every Reset.
 static void ReleaseTargets()
 {
@@ -165,7 +118,7 @@ static bool EnsureShader(IDirect3DDevice9* pDevice)
         return pShader != nullptr;
 
     std::vector<uint8_t> vCode;
-    bSetupFailed = !Compile(vCode)
+    bSetupFailed = !CompileShader(szShader, "consolegamma", "GammaPS", "ps_2_0", vCode)
         || FAILED(pDevice->CreatePixelShader(reinterpret_cast<const DWORD*>(vCode.data()), &pShader));
 
     if (bSetupFailed)

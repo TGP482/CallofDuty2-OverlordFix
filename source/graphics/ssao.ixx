@@ -5,7 +5,6 @@ module;
 #include <cstring>
 #include <vector>
 #include <d3d9.h>
-#include <d3dcompiler.h>
 
 export module ssao;
 
@@ -70,16 +69,6 @@ static constexpr D3DFORMAT eIntz = static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', '
 // World units.
 static constexpr float fRadius = 32.0f;
 static constexpr float fStrength = 0.6f;
-
-template<typename T>
-static void SafeRelease(T*& ptr)
-{
-    if (ptr)
-    {
-        ptr->Release();
-        ptr = nullptr;
-    }
-}
 
 // SAO with 16 spiral taps, then a depth aware 9 tap blur each way; the second one multiplies into the frame.
 static constexpr const char* szShaders = R"(
@@ -359,51 +348,17 @@ static void ReadableDepth(SafetyHookContext&)
     pDepthTexture = pTexture;
 }
 
-static pD3DCompile Compiler()
-{
-    static auto pCompile = []() -> pD3DCompile
-    {
-        auto hModule = LoadLibraryW(L"d3dcompiler_47.dll");
-        if (!hModule)
-            hModule = LoadLibraryW(L"d3dcompiler_43.dll");
-        return hModule ? reinterpret_cast<pD3DCompile>(GetProcAddress(hModule, "D3DCompile")) : nullptr;
-    }();
-    return pCompile;
-}
-
-static bool Compile(const char* szEntry, const char* szProfile, std::vector<uint8_t>& vCode)
-{
-    auto pCompile = Compiler();
-    if (!pCompile)
-        return false;
-
-    ID3DBlob* pCode = nullptr;
-    ID3DBlob* pErrors = nullptr;
-    const auto hr = pCompile(szShaders, strlen(szShaders), "ssao", nullptr, nullptr, szEntry, szProfile,
-        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pCode, &pErrors);
-
-    if (SUCCEEDED(hr) && pCode)
-    {
-        const auto* pStart = static_cast<const uint8_t*>(pCode->GetBufferPointer());
-        vCode.assign(pStart, pStart + pCode->GetBufferSize());
-    }
-
-    SafeRelease(pErrors);
-    SafeRelease(pCode);
-    return !vCode.empty();
-}
-
 static bool CreateShaders(IDirect3DDevice9* pDevice)
 {
     std::vector<uint8_t> vVertex;
-    if (!Compile("FullscreenVS", "vs_3_0", vVertex)
+    if (!CompileShader(szShaders, "ssao", "FullscreenVS", "vs_3_0", vVertex)
         || FAILED(pDevice->CreateVertexShader(reinterpret_cast<const DWORD*>(vVertex.data()), &pVertexShader)))
         return false;
 
     for (int i = 0; i < SHADER_COUNT; i++)
     {
         std::vector<uint8_t> vPixel;
-        if (!Compile(aPixelEntries[i], "ps_3_0", vPixel)
+        if (!CompileShader(szShaders, "ssao", aPixelEntries[i], "ps_3_0", vPixel)
             || FAILED(pDevice->CreatePixelShader(reinterpret_cast<const DWORD*>(vPixel.data()), &aPixelShaders[i])))
             return false;
     }

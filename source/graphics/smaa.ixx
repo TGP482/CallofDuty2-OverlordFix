@@ -9,7 +9,6 @@ module;
 #include <string>
 #include <vector>
 #include <d3d9.h>
-#include <d3dcompiler.h>
 #include <Textures/AreaTex.h>
 #include <Textures/SearchTex.h>
 
@@ -18,16 +17,6 @@ export module smaa;
 import common;
 import device;
 import settings;
-
-template<typename T>
-static void SafeRelease(T*& ptr)
-{
-    if (ptr)
-    {
-        ptr->Release();
-        ptr = nullptr;
-    }
-}
 
 static std::atomic<bool> bSmaa = false;
 
@@ -139,42 +128,6 @@ static const std::string& ShaderSource()
     return source;
 }
 
-// System d3dcompiler, as Console Gamma.
-static pD3DCompile Compiler()
-{
-    static auto pCompile = []() -> pD3DCompile
-    {
-        auto hModule = LoadLibraryW(L"d3dcompiler_47.dll");
-        if (!hModule)
-            hModule = LoadLibraryW(L"d3dcompiler_43.dll");
-        return hModule ? reinterpret_cast<pD3DCompile>(GetProcAddress(hModule, "D3DCompile")) : nullptr;
-    }();
-    return pCompile;
-}
-
-static bool Compile(const char* szEntry, const char* szProfile, std::vector<uint8_t>& vCode)
-{
-    auto pCompile = Compiler();
-    const auto& source = ShaderSource();
-    if (!pCompile || source.empty())
-        return false;
-
-    ID3DBlob* pCode = nullptr;
-    ID3DBlob* pErrors = nullptr;
-    const auto hr = pCompile(source.data(), source.size(), "smaa", nullptr, nullptr, szEntry, szProfile,
-        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pCode, &pErrors);
-
-    if (SUCCEEDED(hr) && pCode)
-    {
-        const auto* pStart = static_cast<const uint8_t*>(pCode->GetBufferPointer());
-        vCode.assign(pStart, pStart + pCode->GetBufferSize());
-    }
-
-    SafeRelease(pErrors);
-    SafeRelease(pCode);
-    return !vCode.empty();
-}
-
 struct Target
 {
     IDirect3DTexture9* pTex = nullptr;
@@ -271,7 +224,8 @@ static bool CreateShaders(IDirect3DDevice9* pDevice)
     {
         std::vector<uint8_t> vVertex;
         std::vector<uint8_t> vPixel;
-        if (!Compile(VertexEntries[i], "vs_3_0", vVertex) || !Compile(PixelEntries[i], "ps_3_0", vPixel)
+        if (!CompileShader(ShaderSource(), "smaa", VertexEntries[i], "vs_3_0", vVertex)
+            || !CompileShader(ShaderSource(), "smaa", PixelEntries[i], "ps_3_0", vPixel)
             || FAILED(pDevice->CreateVertexShader(reinterpret_cast<const DWORD*>(vVertex.data()), &pVertexShaders[i]))
             || FAILED(pDevice->CreatePixelShader(reinterpret_cast<const DWORD*>(vPixel.data()), &pPixelShaders[i])))
             return false;

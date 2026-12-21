@@ -8,7 +8,6 @@ module;
 export module aimassist;
 
 import common;
-import engine;
 import fov;
 import logging;
 import settings;
