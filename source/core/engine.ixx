@@ -80,7 +80,6 @@ struct RefImport
 };
 
 using FindVar_t = Dvar*(__cdecl*)(const char* szName);
-using GetRefAPI_t = void*(__cdecl*)(int32_t nVersion, uint8_t* pImport);
 
 static FindVar_t FindVar = nullptr;
 
