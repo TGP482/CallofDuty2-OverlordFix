@@ -115,8 +115,8 @@ namespace ent
 // aim_* dvars as COD2default.xex registers them, regions in 640x480 virtual pixels.
 namespace tune
 {
-    // Degrees a second, ramping up to the fast rate near the stick's edge. The xex turns pitch at 60 and 55 with no
-    // ramp, slower than yaw, so pitch now gets the yaw rates too.
+    // Degrees a second. Yaw ramps up to its fast rate near the stick's edge. The xex turns pitch at 60 and 55, slower
+    // than yaw, so pitch now gets yaw's rates without the ramp.
     constexpr float fTurnYaw = 80.0f;
     constexpr float fTurnYawAds = 65.0f;
     constexpr float fRampYaw = 260.0f;
@@ -907,38 +907,38 @@ static std::pair<float, float> UpdateAutoAim(const View& view, bool bAdsHeld, fl
     return { fPitchStep, fYawStep };
 }
 
-static float fTurnRate = 0.0f;
+static float fYawRate = 0.0f;
 
 // The fast rate builds up and dies down at a fixed pace, and waits while auto aim moves the view.
-static void UpdateTurnRate(const AimInput& input)
+static void UpdateYawRate(const AimInput& input)
 {
     const auto fSlow = AdsLerp(tune::fTurnYaw, tune::fTurnYawAds) * input.fSensitivity;
     const auto fFast = AdsLerp(tune::fRampYaw, tune::fRampYawAds) * input.fSensitivity;
     if (autoAim.bActive)
     {
-        fTurnRate = fSlow;
+        fYawRate = fSlow;
         return;
     }
 
-    const auto fDeflection = (std::max)(std::fabs(input.fPitchAxis), std::fabs(input.fYawAxis));
-    const auto fPast = fDeflection - tune::fRampYawMin;
+    const auto fPast = std::fabs(input.fYawAxis) - tune::fRampYawMin;
     const auto fRamp = std::clamp(fPast / (tune::fRampYawMax - tune::fRampYawMin), 0.0f, 1.0f);
-    const auto fDiff = fSlow + (fFast - fSlow) * fRamp - fTurnRate;
-    fTurnRate += std::clamp(fDiff, -tune::fRampYawDown * input.fDelta, tune::fRampYawUp * input.fDelta);
+    const auto fDiff = fSlow + (fFast - fSlow) * fRamp - fYawRate;
+    fYawRate += std::clamp(fDiff, -tune::fRampYawDown * input.fDelta, tune::fRampYawUp * input.fDelta);
 }
 
 // The stick's own turn. Zoom slows it with the view, which is what keeps binoculars and scopes steady.
 static AimResult StickTurn(const AimInput& input, float fZoom)
 {
-    UpdateTurnRate(input);
+    UpdateYawRate(input);
 
     // aim_scale_view_axis: the weaker axis loses as much as the stronger one leads by.
     const auto fLead = std::fabs(input.fPitchAxis) - std::fabs(input.fYawAxis);
     const auto fPitchAxis = input.fPitchAxis * (1.0f - (std::max)(-fLead, 0.0f));
     const auto fYawAxis = input.fYawAxis * (1.0f - (std::max)(fLead, 0.0f));
 
-    const auto fStep = fTurnRate * fZoom * input.fDelta;
-    return { fPitchAxis * fPitchScale * fStep, fYawAxis * fYawScale * fStep };
+    const auto fPitchRate = AdsLerp(tune::fTurnYaw, tune::fTurnYawAds) * input.fSensitivity;
+    const auto fStep = fZoom * input.fDelta;
+    return { fPitchAxis * fPitchRate * fPitchScale * fStep, fYawAxis * fYawRate * fYawScale * fStep };
 }
 
 static bool bEnabled = true;
