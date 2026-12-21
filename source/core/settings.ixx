@@ -36,6 +36,7 @@ export enum Pref
     PREF_STICKLAYOUT,
     PREF_BUTTONLAYOUT,
     PREF_LOOKSENSITIVITY,
+    PREF_LOOKACCELERATION,
     PREF_INVERTXAXIS,
     PREF_INVERTYAXIS,
     PREF_VIBRATION,
@@ -101,6 +102,7 @@ public:
         mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
         mPrefs[PREF_BUTTONLAYOUT] = std::clamp(ini.ReadInteger("Controller", "ButtonLayout", 0), 0, 2);
         mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 0.1f, 20.0f);
+        mPrefs[PREF_LOOKACCELERATION] = std::clamp(ini.ReadInteger("Controller", "LookAcceleration", 1), 0, 1);
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
         mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
         mPrefs[PREF_VIBRATION] = std::clamp(ini.ReadInteger("Controller", "Vibration", 100), 0, 200);

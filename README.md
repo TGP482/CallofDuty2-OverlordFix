@@ -55,6 +55,7 @@ WINEDLLOVERRIDES="winmm,dsound=n,b" %command%
 - **Stick Layout** - Default or southpaw.
 - **Button Layout** - Default, Lefty or Finest Hour.
 - **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
+- **Look Acceleration** - Toggles the left and right aim acceleration.
 - **Invert Axis** - Inverts gamepad look on either axis independently.
 - **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
 - **Aim Assist** - Console aim assist, aim slowdown over a target and a snap when aiming down the sights.

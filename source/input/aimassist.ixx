@@ -907,6 +907,7 @@ static std::pair<float, float> UpdateAutoAim(const View& view, bool bAdsHeld, fl
     return { fPitchStep, fYawStep };
 }
 
+static bool bAcceleration = true;
 static float fYawRate = 0.0f;
 
 // The fast rate builds up and dies down at a fixed pace, and waits while auto aim moves the view.
@@ -914,7 +915,7 @@ static void UpdateYawRate(const AimInput& input)
 {
     const auto fSlow = AdsLerp(tune::fTurnYaw, tune::fTurnYawAds) * input.fSensitivity;
     const auto fFast = AdsLerp(tune::fRampYaw, tune::fRampYawAds) * input.fSensitivity;
-    if (autoAim.bActive)
+    if (autoAim.bActive || !bAcceleration)
     {
         fYawRate = fSlow;
         return;
@@ -1014,6 +1015,7 @@ public:
         OverlordFix::onInitEvent() += []()
         {
             BindBool(bEnabled, PREF_AIMASSIST);
+            BindBool(bAcceleration, PREF_LOOKACCELERATION);
             bFound = FindEngine();
             if (!bFound)
                 LogWarn("AimAssist: engine code not found, no aim assist");
