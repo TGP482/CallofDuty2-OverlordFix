@@ -3,6 +3,7 @@ module;
 #include <common.hxx>
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -82,6 +83,8 @@ static constexpr ptrdiff_t nMenuCursorItem = 0x220;
 static constexpr ptrdiff_t nMenuItems = 0x27C;
 
 // itemDef_t
+static constexpr ptrdiff_t nItemX = 0x00;
+static constexpr ptrdiff_t nItemY = 0x04;
 static constexpr ptrdiff_t nItemTextWidth = 0x218;
 static constexpr ptrdiff_t nItemMouseEnter = 0x2A8;
 static constexpr ptrdiff_t nItemMouseExit = 0x2AC;
@@ -730,9 +733,9 @@ static void UpdatePadHover(uint8_t* pMenu)
 
 // The options are two menus, the list on the right and over it the page it opened on the left, which takes
 // the focus. For the pad the list keeps it until A goes into a page, and B comes back out. Only one side is
-// highlighted at a time. The list's Controls links are for the keyboard and mouse.
+// highlighted at a time. A page is any menu the list opens, mods' own included. The list's Controls links are
+// for the keyboard and mouse.
 static constexpr std::string_view szOptionsList = "options_menu";
-static constexpr std::string_view aPagePrefixes[] = { "options_", "overlordfix_" };
 static constexpr std::string_view aControlsPages[] =
 {
     "options_look", "options_move", "options_shoot", "options_misc", "options_control_defaults"
@@ -752,11 +755,14 @@ static uint8_t* FindOptionsList()
     return it == menus.end() ? nullptr : *it;
 }
 
-static bool IsPage(uint8_t* pMenu)
+static bool IsPage(uint8_t* pList, uint8_t* pMenu)
 {
-    const auto name = Text(pMenu, nWindowName);
-    const auto StartsName = [name](std::string_view prefix) { return name.starts_with(prefix); };
-    return name != szOptionsList && std::any_of(std::begin(aPagePrefixes), std::end(aPagePrefixes), StartsName);
+    const auto szOpen = std::string(szOpenCommand) + std::string(Text(pMenu, nWindowName)) + "\"";
+    const auto Opens = [&szOpen](uint8_t* pItem)
+    {
+        return Text(pItem, nItemAction).find(szOpen) != std::string_view::npos;
+    };
+    return pMenu != pList && std::ranges::any_of(MenuItems(pList), Opens);
 }
 
 static bool StartsWithControlsPage(std::string_view text)
@@ -825,7 +831,7 @@ static void SyncOptions()
         return RestorePageFocus(pList);
 
     auto* pPage = FocusedMenu();
-    if (!pPage || !IsPage(pPage))
+    if (!pPage || !IsPage(pList, pPage))
         return;
 
     if (bInPage)
@@ -851,7 +857,8 @@ static void EnterPage()
 static bool LeavePage()
 {
     auto* pMenu = FocusedMenu();
-    if (!bInPage || !pMenu || !IsPage(pMenu))
+    auto* pList = FindOptionsList();
+    if (!bInPage || !pMenu || !pList || !IsPage(pList, pMenu))
         return false;
 
     bInPage = false;
@@ -1189,10 +1196,54 @@ static void RemeasureText()
     }
 }
 
+static float ItemCoord(uint8_t* pItem, ptrdiff_t nOffset)
+{
+    return *reinterpret_cast<const float*>(pItem + nOffset);
+}
+
+// The arrows step through the items in file order, which Back2Fronts does not keep in line with the screen.
+// Buttons go back into column by column, top to bottom order, in the places they held. Columns keep the order
+// they first appear in, so a side column such as Back2Fronts Info comes last. Nothing else moves.
+static void SortColumns(uint8_t* pMenu)
+{
+    const auto items = MenuItems(pMenu);
+    std::map<float, size_t> columns;
+    std::vector<size_t> slots;
+    for (size_t i = 0; i < items.size(); i++)
+    {
+        if (Text(items[i], nItemAction).empty())
+            continue;
+
+        columns.try_emplace(ItemCoord(items[i], nItemX), columns.size());
+        slots.push_back(i);
+    }
+
+    auto& nCursor = *reinterpret_cast<int32_t*>(pMenu + nMenuCursorItem);
+    const auto bCursor = nCursor >= 0 && static_cast<size_t>(nCursor) < items.size();
+    auto* pCursorItem = bCursor ? items[nCursor] : nullptr;
+
+    std::vector<uint8_t*> buttons;
+    for (const auto nSlot : slots)
+        buttons.push_back(items[nSlot]);
+
+    const auto Place = [&columns](uint8_t* pItem)
+    {
+        return std::pair(columns[ItemCoord(pItem, nItemX)], ItemCoord(pItem, nItemY));
+    };
+    std::ranges::stable_sort(buttons, {}, Place);
+    for (size_t i = 0; i < slots.size(); i++)
+        items[slots[i]] = buttons[i];
+
+    if (pCursorItem)
+        nCursor = static_cast<int32_t>(std::ranges::find(items, pCursorItem) - items.begin());
+}
+
 // The cursor hides while the pad is the last device used, and shows again when the mouse moves.
 static void CursorDraw_Hook(SafetyHookContext& ctx)
 {
     // Here too, as the menu tick stops when the pad is unplugged.
+    for (auto* pMenu : OpenMenus())
+        SortColumns(pMenu);
     SyncOptions();
     RemeasureText();
     if (bPadActive)
