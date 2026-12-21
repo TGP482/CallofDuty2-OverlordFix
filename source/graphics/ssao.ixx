@@ -16,9 +16,10 @@ import logging;
 import settings;
 
 // Ambient occlusion from the scene depth, multiplied into the frame once the opaque surfaces are drawn and
-// before the emissive ones, so smoke, glass, effects and the HUD land on top. Without MSAA the frame
-// buffer's depth becomes an INTZ texture to be read back, and the view weapon is whatever sits below the
-// 0.2 depth range it is drawn into. A multisampled depth cannot be read, so with MSAA the depth comes from
+// before the emissive ones, so smoke, glass, effects and the HUD land on top. The surfaces already carry the
+// game's fog, so only their own share of each pixel is darkened and the fog colour stays as it was. Without
+// MSAA the frame buffer's depth becomes an INTZ texture to be read back, and the view weapon is whatever sits
+// below the 0.2 depth range it is drawn into. A multisampled depth cannot be read, so with MSAA the depth comes from
 // $floatz, the engine's own clip space z pass for soft smoke edges, with models in it.
 
 // R_InitRenderTargets past the frame buffer setup, where its depth surface exists and nothing shares it yet.
@@ -41,6 +42,21 @@ static constexpr ptrdiff_t nProjectionX = 0x88;
 static constexpr ptrdiff_t nProjectionY = 0x9C;
 static constexpr ptrdiff_t nProjectionZ = 0xC0;
 static constexpr float fProjectionZScale = 0.9995f;
+
+// R_SetFog: the backend's data, the fog's place in it, and the fogColor and fogConsts it works out for the shaders.
+static constexpr auto szSetFogPattern = "8B 35 ? ? ? ? 8B 86 ? ? ? ? 81 C6 ? ? ? ? 85 C0 0F 84 ? ? ? ? 8A 46 1C 84 C0";
+static constexpr ptrdiff_t nBackEndDataOperand = 2;
+static constexpr ptrdiff_t nFogOffsetOperand = 8;
+static constexpr auto szFogConstsPattern = "C7 05 ? ? ? ? 00 00 00 00 D9 C9 8B 4C 24 18 D9 1D";
+static constexpr ptrdiff_t nFogConstsOperand = 18;
+static constexpr auto szFogColorPattern = "8B 4C 24 10 8B 44 24 18 8B 54 24 14 89 0D";
+static constexpr ptrdiff_t nFogColorOperand = 14;
+
+// The backend's fog: its mode, none, linear or exp, then whether it is on.
+static constexpr ptrdiff_t nFogMode = 0x00;
+static constexpr ptrdiff_t nFogEnabled = 0x1C;
+static constexpr int32_t nFogNone = 0;
+static constexpr int32_t nFogLinear = 1;
 
 // $floatz in the render target table, built while r_zFeather is on at renderer start.
 static constexpr ptrdiff_t nFloatZTarget = 6;
@@ -76,6 +92,8 @@ float4 Blur : register(c2);
 float4 HalfPixel : register(c3);
 float4 DepthScale : register(c4);
 float4 FloatZ : register(c5);
+float4 Fog : register(c6);
+float4 FogColor : register(c7);
 
 static const float ViewWeapon = 0.2;
 static const float Sky = 0.9994;
@@ -154,7 +172,18 @@ float4 OcclusionPS(float2 uv : TEXCOORD0, float2 vpos : VPOS) : COLOR0
     return max(0.0, 1.0 - a * 0.25);
 }
 
-float4 BlurPS(float2 uv : TEXCOORD0) : COLOR0
+// What the game's fog leaves of a surface, as its shaders work it out from the eye distance. Fog.x is none,
+// linear or exp, the rest its fogConsts.
+float FogVisibility(float2 uv)
+{
+    if (Fog.x == 0.0)
+        return 1.0;
+
+    float dist = length(ViewPos(uv));
+    return saturate(Fog.x == 1.0 ? dist * Fog.y + Fog.z : exp(dist * Fog.w));
+}
+
+float BlurredOcclusion(float2 uv)
 {
     float c = ViewZ(RawDepth(uv));
     float sum = 0.0;
@@ -171,16 +200,30 @@ float4 BlurPS(float2 uv : TEXCOORD0) : COLOR0
 
     return lerp(1.0, sum / max(weight, 0.0001), Blur.z);
 }
+
+float4 BlurPS(float2 uv : TEXCOORD0) : COLOR0
+{
+    return BlurredOcclusion(uv);
+}
+
+// Blended as colour plus frame times alpha: the frame is darkened, then the fog's share of it is given back.
+float4 FramePS(float2 uv : TEXCOORD0) : COLOR0
+{
+    float ao = BlurredOcclusion(uv);
+    float haze = 1.0 - FogVisibility(uv);
+    return float4(FogColor.rgb * haze * (1.0 - ao), ao);
+}
 )";
 
 enum Shader
 {
     SHADER_OCCLUSION,
     SHADER_BLUR,
+    SHADER_FRAME,
     SHADER_COUNT,
 };
 
-static constexpr const char* aPixelEntries[SHADER_COUNT] = { "OcclusionPS", "BlurPS" };
+static constexpr const char* aPixelEntries[SHADER_COUNT] = { "OcclusionPS", "BlurPS", "FramePS" };
 
 struct Target
 {
@@ -223,6 +266,10 @@ static bool bAppliedThisFrame = false;
 
 static RenderTarget* pFrameBuffer = nullptr;
 static uint8_t** ppViewParms = nullptr;
+static uint8_t** ppBackEndData = nullptr;
+static uint32_t nFogOffset = 0;
+static const float* pFogConsts = nullptr;
+static const float* pFogColor = nullptr;
 
 // Kept alive by the frame buffer's depth surface, which the engine owns and releases on Reset.
 static IDirect3DTexture9* pDepthTexture = nullptr;
@@ -454,13 +501,30 @@ static void Draw(IDirect3DDevice9* pDevice, Shader eShader, IDirect3DSurface9* p
     pDevice->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, aTriangle, sizeof(aTriangle[0]));
 }
 
-static void DrawBlur(IDirect3DDevice9* pDevice, IDirect3DTexture9* pSource, IDirect3DSurface9* pTarget,
-    float fStepX, float fStepY, float fBlend)
+// The fog the frame was drawn with, zero for none.
+static void SetFog(IDirect3DDevice9* pDevice)
+{
+    float aFog[4]{};
+    float aColor[4]{};
+    const auto* pFog = ppBackEndData ? *ppBackEndData + nFogOffset : nullptr;
+    const auto nMode = pFog ? *reinterpret_cast<const int32_t*>(pFog + nFogMode) : nFogNone;
+    if (pFogConsts && pFogColor && nMode != nFogNone && pFog[nFogEnabled])
+    {
+        aFog[0] = nMode == nFogLinear ? 1.0f : 2.0f;
+        std::memcpy(&aFog[1], pFogConsts, 3 * sizeof(float));
+        std::memcpy(aColor, pFogColor, sizeof(aColor));
+    }
+    pDevice->SetPixelShaderConstantF(6, aFog, 1);
+    pDevice->SetPixelShaderConstantF(7, aColor, 1);
+}
+
+static void DrawBlur(IDirect3DDevice9* pDevice, Shader eShader, IDirect3DTexture9* pSource,
+    IDirect3DSurface9* pTarget, float fStepX, float fStepY, float fBlend)
 {
     const float aBlur[4] = { fStepX, fStepY, fBlend, 0.0f };
     pDevice->SetPixelShaderConstantF(2, aBlur, 1);
     pDevice->SetTexture(1, pSource);
-    Draw(pDevice, SHADER_BLUR, pTarget);
+    Draw(pDevice, eShader, pTarget);
     pDevice->SetTexture(1, nullptr);
 }
 
@@ -471,17 +535,17 @@ static void DrawPasses(IDirect3DDevice9* pDevice, IDirect3DSurface9* pFrame, UIN
 
     const auto fStepX = 1.0f / static_cast<float>(nWidth);
     const auto fStepY = 1.0f / static_cast<float>(nHeight);
-    DrawBlur(pDevice, Occlusion.pTexture, Blurred.pSurface, fStepX, 0.0f, 1.0f);
+    DrawBlur(pDevice, SHADER_BLUR, Occlusion.pTexture, Blurred.pSurface, fStepX, 0.0f, 1.0f);
 
-    // Frame times occlusion.
     pDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     pDevice->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-    pDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
-    pDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+    pDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    pDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
     pDevice->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     pDevice->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN
         | D3DCOLORWRITEENABLE_BLUE);
-    DrawBlur(pDevice, Blurred.pTexture, pFrame, 0.0f, fStepY, fStrength);
+    SetFog(pDevice);
+    DrawBlur(pDevice, SHADER_FRAME, Blurred.pTexture, pFrame, 0.0f, fStepY, fStrength);
 
     pDevice->SetTexture(0, nullptr);
 }
@@ -585,6 +649,22 @@ static void HookRenderer()
 
     pFrameBuffer = *renderTargets.get_first<RenderTarget*>(nFrameBufferOperand);
     ppViewParms = *viewParms.get_first<uint8_t**>(nViewParmsOperand);
+
+    ppBackEndData = nullptr;
+    pFogConsts = nullptr;
+    pFogColor = nullptr;
+    auto setFog = hook::module_pattern(hRenderer, szSetFogPattern);
+    auto fogConsts = hook::module_pattern(hRenderer, szFogConstsPattern);
+    auto fogColor = hook::module_pattern(hRenderer, szFogColorPattern);
+    if (setFog.size() == 1 && fogConsts.size() == 1 && fogColor.size() == 1)
+    {
+        ppBackEndData = *setFog.get_first<uint8_t**>(nBackEndDataOperand);
+        nFogOffset = *setFog.get_first<uint32_t>(nFogOffsetOperand);
+        pFogConsts = *fogConsts.get_first<const float*>(nFogConstsOperand);
+        pFogColor = *fogColor.get_first<const float*>(nFogColorOperand);
+    }
+    else
+        LogWarn("Ssao: fog not found, ambient occlusion shows through it");
 
     // Leaked on purpose, like every renderer hook: the dll can unload under it.
     new SafetyHookMid(safetyhook::create_mid(renderTargets.get_first(nDepthReady), ReadableDepth));
